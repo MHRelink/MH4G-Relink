@@ -1,0 +1,14 @@
+@MH4N_UI_SC_SECTION@
+.p2align 4
+.globl mh4n_ui_sc_data_start
+.globl mh4n_ui_sc_data_end
+#if defined(__ELF__)
+.hidden mh4n_ui_sc_data_start
+.hidden mh4n_ui_sc_data_end
+#endif
+mh4n_ui_sc_data_start:
+.incbin "@MH4N_UI_SC_FILE@"
+mh4n_ui_sc_data_end:
+#if defined(__ELF__)
+.section .note.GNU-stack,"",@progbits
+#endif

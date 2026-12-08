@@ -1,0 +1,13 @@
+{
+  "id": "font",
+  "description": "Merge the supplied Simplified Chinese glyphs into the original Japanese font; preserve all Japanese fallback glyphs.",
+  "source_archive": "eng/data/core_common.arc",
+  "target_archive": "data/core_common.arc",
+  "source_font": "loc\\lyt\\font\\font_loc",
+  "target_font": "lyt\\font\\font_jpn",
+  "source_font_sha256": "fc76ac4d8c6d22a0a3c63e980bd151daa31e4277e83c267e117aba4dcb812682",
+  "target_font_sha256": "d2107c98319e01a73d5fed3492daf4d69d85c903b17656c6d757a474d285e906",
+  "source_texture": "loc\\lyt\\font\\font_loc_00_AM_NOMIP",
+  "source_texture_sha256": "0be543e1f75425f4a5b17467ab56480c26a77ed0001d196832c8eda152752b1b",
+  "target_texture": "lyt\\font\\font_mh4g_cn_00_AM_NOMIP"
+}

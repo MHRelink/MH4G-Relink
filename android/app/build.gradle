@@ -1,0 +1,91 @@
+plugins {
+    id 'com.android.application'
+}
+
+// The .so files come already built (the build script copies them into jniLibs): Gradle only packs them.
+// (the signing key: ../keystore.properties and ../mh4u.keystore, never in git; without them the APK can't be signed)
+def signing = new Properties()
+def signingFile = rootProject.file('keystore.properties')
+if (signingFile.exists()) signingFile.withInputStream { signing.load(it) }
+
+android {
+    namespace = "com.mh4u.port"
+    compileSdk 35
+    ndkVersion "27.0.12077973"
+    buildFeatures {
+        buildConfig true
+    }
+    defaultConfig {
+        applicationId "com.mh4u.native"
+        minSdk 28
+        targetSdk 35
+        versionCode 17
+        versionName "1.0.2"
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
+    }
+    flavorDimensions += "game"
+    productFlavors {
+        combined {
+            dimension "game"
+            applicationId "com.mh4u.native"
+            versionCode 23
+            versionName "1.0.4-relink.3"
+        }
+        mh4u {
+            dimension "game"
+            applicationId "com.mh4u.native"
+        }
+        mh4g {
+            dimension "game"
+            applicationId "com.mh4g.native"
+            versionCode 19
+            versionName "1.0.2-mh4g.2"
+        }
+    }
+    sourceSets {
+        main.assets.exclude 'builder/**', 'code_library_id.txt', 'cheats/**'
+    }
+    signingConfigs {
+        local {
+            storeFile file('../mh4u.keystore')
+            storePassword signing['storePassword']
+            keyAlias signing['keyAlias']
+            keyPassword signing['keyPassword']
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (signingFile.exists()) signingConfig signingConfigs.local
+        }
+        debug {
+            if (signingFile.exists()) signingConfig signingConfigs.local
+        }
+    }
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging = true
+            // The public APK carries no game code: every player builds their own on a PC.
+            excludes += ['**/libmh4u_code*.so', '**/libmh4g_code*.so']
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    lint {
+        abortOnError = false
+        checkReleaseBuilds = false
+    }
+}
+
+// Old trees generated these in main; Android's asset merger can ignore source-set excludes.
+// They are generated only in the selected flavor by scripts/build_apk.sh now.
+tasks.register('removeLegacyBuilderAssets', Delete) {
+    delete file('src/main/assets/code_library_id.txt'), file('src/main/assets/builder/tools.zip')
+}
+tasks.named('preBuild').configure {
+    dependsOn tasks.named('removeLegacyBuilderAssets')
+}

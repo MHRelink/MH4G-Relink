@@ -1,0 +1,13 @@
+# Optional, self-contained UI font resource. Removing this directory disables it.
+function(mh4u_add_zh_cn_font target)
+  set(MH4N_UI_SC_FILE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/MH4N-UI-SC-Regular.otf")
+  if(WIN32)
+    set(MH4N_UI_SC_SECTION ".section .rdata,\"dr\"")
+  else()
+    set(MH4N_UI_SC_SECTION ".section .rodata")
+  endif()
+  set(resource "${CMAKE_CURRENT_BINARY_DIR}/${target}_zh_cn_font.S")
+  configure_file("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/font_data.S.in" "${resource}" @ONLY)
+  set_source_files_properties("${resource}" PROPERTIES OBJECT_DEPENDS "${MH4N_UI_SC_FILE}")
+  target_sources(${target} PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/font.cpp" "${resource}")
+endfunction()

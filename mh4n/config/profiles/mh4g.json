@@ -1,0 +1,67 @@
+{
+  "_comment": "Optional MH4G Japanese version module. MH4U builds do not depend on this file or its address map.",
+  "versions": [
+    {
+      "key": "jpn_mh4g_v120_cn",
+      "name": "MH4G JPN supplied 1.2 Chinese update (TMD version 4096; basic native profile)",
+      "program_id": "000400000011D700",
+      "update_title_id": "0004000E0011D700",
+      "title_version": 4096,
+      "exheader_sci_sha1": "62159ad8ad2257886e7c537a5a70af2efa71592a",
+      "code_sha1": "f00840e97a70165e5abd7171b3db5e050314778f",
+      "code_size": "0xF63000",
+      "segments": {
+        "text": [
+          "0x00100000",
+          "0x00CCDCD4"
+        ],
+        "rodata": [
+          "0x00DCE000",
+          "0x000D1250"
+        ],
+        "data": [
+          "0x00EA0000",
+          "0x001C244C"
+        ],
+        "bss": [
+          "0x0106244C",
+          "0x0009A06C"
+        ]
+      },
+      "shifts": "config/shifts/jpn_mh4g_v120_cn.txt",
+      "port_profile": "mh4g_basic",
+      "native_hooks": [
+        "sMain::updateFrameTiming",
+        "nLayout::objectConstants"
+      ],
+      "region": "JPN"
+    },
+    {
+      "key": "jpn_mh4g_base_cn",
+      "name": "MH4G JPN supplied MH4GV2 base (install its matching Chinese update; base code has no address map)",
+      "program_id": "000400000011D700",
+      "exheader_sci_sha1": "e94a7bdb39f88538ac2d203fc70c57d006a99905",
+      "code_sha1": "9730afa14c1ebeb70d3321241d2f59454dc25eda",
+      "code_size": "0xF54000",
+      "segments": {
+        "text": [
+          "0x00100000",
+          "0x00CBF178"
+        ],
+        "rodata": [
+          "0x00DC0000",
+          "0x000D0CF4"
+        ],
+        "data": [
+          "0x00E91000",
+          "0x001C2410"
+        ],
+        "bss": [
+          "0x01053410",
+          "0x0008B81C"
+        ]
+      },
+      "region": "JPN"
+    }
+  ]
+}
