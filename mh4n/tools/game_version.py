@@ -41,8 +41,10 @@ PAGE = 0x1000
 # is the game's version, not the tools').
 SOURCE_NAME = "game_version.c"
 MH4G_TIMING_HOOK = 0x006442F8
-# Only the timing hook's call/return and the runtime's frame watcher are verified for MH4G.
-MH4G_BASIC_ADDRESSES = frozenset({MH4G_TIMING_HOOK, 0x0010D934, 0x010571D4})
+# Verified MH4G timing, frame watcher and single-screen globals/helpers.
+MH4G_BASIC_ADDRESSES = frozenset({MH4G_TIMING_HOOK, 0x0010D934, 0x010571D4,
+                                 0x01057534, 0x00AE655C, 0x0109CDC8,
+                                 0x00FB6B7C, 0x005DEB68, 0x00AE6B78})
 
 
 class VersionError(ValueError):
@@ -191,7 +193,7 @@ def port_table(version: dict, addresses: list[tuple[int, str]], root: str = ROOT
         raise VersionError(f"{version.get('name', 'this version')} has no address map (config/shifts)")
     if version.get("port_profile") == "mh4g_basic":
         if not MH4G_BASIC_ADDRESSES.issubset(a for a, _ in addresses):
-            raise VersionError("the MH4G basic profile needs its timing, sleep and frame-counter addresses")
+            raise VersionError("the MH4G basic profile needs its timing, sleep, frame-counter and single-screen addresses")
         addresses = [(a, name) for a, name in addresses if a in MH4G_BASIC_ADDRESSES]
     shifts = version_map.Shifts.load(os.path.join(root, version["shifts"]))
     out, missing = [], []
@@ -208,9 +210,11 @@ def port_table(version: dict, addresses: list[tuple[int, str]], root: str = ROOT
 
 
 def version_source(key: str, library_id: str, table: list[tuple[int, int]],
-                   extension: tuple[int, int, int] | None = None) -> str:
+                   extension: tuple[int, int, int] | None = None,
+                   game_text: tuple[int, int, int] | None = None) -> str:
     """game_version.c: what the runtime is told about the game version the library was made for."""
     base, size, crc = extension or (0, 0, 0)
+    game_base, game_size, game_crc = game_text or (0, 0, 0)
     usa = ", ".join(f"0x{a:08x}u" for a, _ in table) or "0"
     here = ", ".join(f"0x{b:08x}u" for _, b in table) or "0"
     return f"""/* Written by tools/build_game.py (tools/game_version.py): the game version this library was made for. */
@@ -231,6 +235,10 @@ GV_EXPORT const unsigned rc_port_addr_here[] = {{{here}}};
 GV_EXPORT const unsigned rc_ext_base = 0x{base:08x}u;
 GV_EXPORT const unsigned rc_ext_size = 0x{size:x}u;
 GV_EXPORT const unsigned rc_ext_crc32 = 0x{crc:08x}u;
+/* Unmodified input game: runtime mods must keep the library's game version. */
+GV_EXPORT const unsigned rc_game_text_base = 0x{game_base:08x}u;
+GV_EXPORT const unsigned rc_game_text_size = 0x{game_size:x}u;
+GV_EXPORT const unsigned rc_game_text_crc32 = 0x{game_crc:08x}u;
 """
 
 

@@ -95,6 +95,30 @@ class GameProfilesTest(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             build_game.code_library_id(root=str(self.root), profile="mh4g")
 
+    def test_instruction_cheat_module_changes_both_ids_and_can_be_removed(self):
+        for name in build_game.id_files("mh4g"):
+            target = self.root / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(Path(build_game.ROOT) / name, target)
+        baseline = {profile: build_game.code_library_id(root=str(self.root), profile=profile)
+                    for profile in ("mh4u", "mh4g")}
+        for name in build_game.OPTIONAL_ID_FILES:
+            target = self.root / name
+            if not target.is_file():
+                continue
+            original = target.read_bytes()
+            target.write_bytes(original + b"\n/* module change */\n")
+            for profile, previous in baseline.items():
+                self.assertNotEqual(previous, build_game.code_library_id(root=str(self.root), profile=profile))
+            target.write_bytes(original)
+        for name in build_game.OPTIONAL_ID_FILES:
+            (self.root / name).unlink(missing_ok=True)
+        for profile in baseline:
+            removed = build_game.code_library_id(root=str(self.root), profile=profile)
+            self.assertRegex(removed, r"^[0-9a-f]{16}$")
+            if any((Path(build_game.ROOT) / name).is_file() for name in build_game.OPTIONAL_ID_FILES):
+                self.assertNotEqual(baseline[profile], removed)
+
     def test_optional_version_module_loads_for_main_config_only(self):
         main = self.root / "versions.json"
         module = self.root / "profiles" / "mh4g.json"

@@ -86,6 +86,18 @@ class FunctionEmitter:
             return f"{FLUSH} {fname(target)}(ctx); {RELOAD}"
         return f"{FLUSH} rc_call(ctx, {hexc(target | (1 if mode == 'thumb' else 0))}); {RELOAD}"
 
+    @staticmethod
+    def code_guard(f, pc: int, tick_credit: int = 0, hook_spans: int | None = None) -> str:
+        targets = f"rc_targets_{f.entry:08x}" if f.mret else "0"
+        count = len(f.insns) if f.mret else 0
+        flags = "RC_RESUME_MRET" if f.mret else "0"
+        links = f"rc_links_{f.entry:08x}" if f.mret and f.link_calls else "0"
+        link_count = len(f.link_calls) if f.mret else 0
+        macro = "RC_CODE_HOOK_GUARD" if hook_spans is not None else "RC_CODE_GUARD"
+        extra = hook_spans if hook_spans is not None else tick_credit
+        return (f"{macro}({f.entry:08x}, {hexc(pc | (f.mode == 'thumb'))}, "
+                f"rc_entry_lr, rc_entry_sp, {flags}, {targets}, {count}, {links}, {link_count}, {extra});")
+
     def falls_through(self, f, ins: Insn) -> bool:
         if ins.addr in f.fall_tail:
             return False
@@ -188,7 +200,9 @@ class FunctionEmitter:
             ins = f.insns[a]
             # a block ends at any branch: a taken conditional branch skips the rest
             branch = ins.kind in (B, RET, IJUMP, JTAB) and ins.conditional and a not in f.link_calls
-            if not self.falls_through(f, ins) or a in gotos or branch:
+            # Calls/SVC can yield while a cheat changes the next instruction of this block.
+            if (not self.falls_through(f, ins) or a in gotos or branch
+                    or ins.kind in (BL, ICALL, SVC) or a in f.link_calls):
                 ticks[cur] = n
                 cur, n = None, 0
         if cur is not None:
@@ -202,6 +216,7 @@ class FunctionEmitter:
                 out.append(f"{label(a)}:;")
             if a in ticks:
                 out.append(f"    RC_TICK({ticks[a]});")
+                out.append("    " + self.code_guard(f, a, ticks[a]))
             code = self.insn(f, ins)
             if code:
                 out.append(f"    {comment(ins)} {' '.join(code)}")
@@ -234,7 +249,31 @@ class FunctionEmitter:
             flags.append("ge")
         flush = [f"ctx->r[{n}] = rc_r{n}" for n in written] + [f"ctx->{x} = rc_{x}" for x in flags]
         reload = [f"rc_r{n} = ctx->r[{n}]" for n in used] + [f"rc_{x} = ctx->{x}" for x in flags]
-        out = [f"#define RC_FLUSH() ({', '.join(flush) if flush else '(void)0'})",
+        pages = sorted(f.code_pages | {a >> 12 for a in f.insns})
+        out = [f"RC_CODE_WATCH({f.entry:08x}, " + ", ".join(hexc(p) for p in pages) + " );"]
+        spans = []
+        if hook is not None:
+            original = sorted(f.code_bytes)
+            offset = 0
+            for address in original:
+                if spans and address == spans[-1][0] + spans[-1][1]:
+                    start, size, position = spans[-1]
+                    spans[-1] = (start, size + 1, position)
+                else:
+                    spans.append((address, 1, offset))
+                offset += 1
+            out.append(f"RC_CODE_ORIGINAL({f.entry:08x}, " +
+                       ", ".join(f"0x{f.code_bytes[a]:02x}" for a in original) + " );")
+            out.append(f"RC_CODE_SPANS({f.entry:08x}, " + ", ".join(
+                f"{{{hexc(a)}, {n}, rc_original_{f.entry:08x} + {offset}}}" for a, n, offset in spans) + " );")
+        if f.mret:
+            out.append(f"RC_CODE_TARGETS({f.entry:08x}, " +
+                       ", ".join(hexc(a | (f.mode == 'thumb')) for a in sorted(f.insns)) + " );")
+            if f.link_calls:
+                out.append(f"RC_CODE_LINKS({f.entry:08x}, " + ", ".join(
+                    f"{{{hexc(pc | (f.mode == 'thumb'))}, {hexc(ret | (f.mode == 'thumb'))}}}"
+                    for pc, ret in sorted(f.link_calls.items())) + " );")
+        out += [f"#define RC_FLUSH() ({', '.join(flush) if flush else '(void)0'})",
                f"#define RC_RELOAD() ({', '.join(reload) if reload else '(void)0'})",
                (f"static void fb_{f.entry:08x}(RCtx *ctx) {{" if hook is not None
                 else f"void {fname(f.entry)}(RCtx *ctx) {{"), f"    RC_ENTRY(); RC_COUNT({hexc(f.entry)});"]
@@ -245,5 +284,9 @@ class FunctionEmitter:
         out += body
         out += ["}", "#undef RC_FLUSH", "#undef RC_RELOAD"]
         if hook is not None:
-            out.append(f"void {fname(f.entry)}(RCtx *ctx) {{ RC_HOOK_POINT({hook}, fb_{f.entry:08x}); }}")
+            out += ["#define RC_FLUSH() ((void)0)", f"void {fname(f.entry)}(RCtx *ctx) {{",
+                    "    u32 rc_entry_lr = ctx->expect_next ? ctx->expect_next : ctx->r[14];",
+                    "    u32 rc_entry_sp = ctx->r[13];",
+                    "    " + FunctionEmitter.code_guard(f, f.entry, hook_spans=len(spans)),
+                    f"    RC_HOOK_POINT({hook}, fb_{f.entry:08x});", "}", "#undef RC_FLUSH"]
         return out

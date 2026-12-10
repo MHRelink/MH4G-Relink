@@ -31,7 +31,8 @@ bool settings_panel_thanks_open();
 bool settings_panel_thanks_event(const SDL_Event& e);
 
 // A notice over the game for a few seconds, in the menu's language (a controller that needs a map, controls.cpp).
-void settings_panel_notice(const std::string& english, const std::string& spanish, double seconds = 8);
+void settings_panel_notice(const std::string& english, const std::string& spanish, double seconds = 8,
+                           const std::string& simplified_chinese = {});
 
 // True once after the panel closed (android_main.cpp reads mh4u-app.ini's [Display] options again then).
 bool settings_panel_closed_now();

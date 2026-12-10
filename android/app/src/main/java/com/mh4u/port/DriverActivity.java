@@ -72,9 +72,10 @@ public class DriverActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        LauncherLocale.refresh(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        es = "es".equals(Locale.getDefault().getLanguage());
+        es = Look.es();
         if (state != null) return;  // (the picker is already up)
         Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         pick.addCategory(Intent.CATEGORY_OPENABLE);
@@ -137,7 +138,7 @@ public class DriverActivity extends Activity {
         plate.setCornerRadius(dp(6));
         box.setBackground(plate);
         TextView title = new TextView(this);
-        title.setText(es ? "DRIVER DE GPU" : "GPU DRIVER");
+        title.setText(es ? "DRIVER DE GPU" : LauncherLocale.text("GPU DRIVER"));
         title.setTextColor(GOLD);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
         title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -149,7 +150,7 @@ public class DriverActivity extends Activity {
         ruleSize.setMargins(0, dp(10), 0, dp(12));
         box.addView(rule, ruleSize);
         TextView text = new TextView(this);
-        text.setText(es ? "Instalando el driver…" : "Installing the driver…");
+        text.setText(es ? "Instalando el driver…" : LauncherLocale.text("Installing the driver…"));
         text.setTextColor(CREAM);
         text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         text.setGravity(Gravity.CENTER);

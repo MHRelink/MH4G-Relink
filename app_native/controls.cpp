@@ -30,6 +30,7 @@
 #include "weapon_tree_ui.h"
 #include "padmap.h"
 #include "settings_panel.h"
+#include "settings_locale.h"
 #include "touch.h"
 #include "ui.h"
 
@@ -378,10 +379,13 @@ void joystick_seen(SDL_JoystickID id) {
     if (name != nullptr && name[0] == '0' && name[1] == 'x' && std::strchr(name, '/') != nullptr) return;
 #endif
     const std::string who = name ? name : "";
+    char zh[600];
+    std::snprintf(zh, sizeof zh, settings_text(2, "%s: to use it, map it in the settings: Controls, Controller, Map a controller."),
+                  who.empty() ? settings_text(2, "A controller") : who.c_str());
     settings_panel_notice((who.empty() ? std::string("A controller") : who) +
                               ": to use it, map it in the settings: Controls, Controller, Map a controller.",
                           (who.empty() ? std::string("Un mando") : who) +
-                              ": para usarlo, mapéalo en las opciones: Controles, Mando, Mapear un mando.");
+                              ": para usarlo, mapéalo en las opciones: Controles, Mando, Mapear un mando.", 8, zh);
 }
 
 void scan() {

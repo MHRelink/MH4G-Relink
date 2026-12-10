@@ -187,6 +187,9 @@ public:
                                            std::string* error);
 
     const ProcessImage& Image() const { return image_; }
+    u32 BaseTextBase() const { return base_text_base_; }
+    u32 BaseTextSize() const { return base_text_size_; }
+    u32 BaseTextCrc32() const { return base_text_crc32_; }
 
     // Maps the segments and the stack in Azahar's order (Process::Run), allocating each from
     // FCRAM with FcramRegions::HeapAllocate in the process's memory region so that later
@@ -208,6 +211,7 @@ private:
     };
     Loader() = default;
     ProcessImage image_;
+    u32 base_text_base_ = 0, base_text_size_ = 0, base_text_crc32_ = 0;
     std::vector<u8> code_;
     std::vector<Piece> pieces_;  // one per segment of image_.segments, the stack last (no data)
     bool mapped_ = false;

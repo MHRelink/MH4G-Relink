@@ -78,6 +78,9 @@
 #include "settings_locale.h"
 #include "settings_panel.h"
 #include "controls.h"
+#include "touch_swipe.h"
+#include "touch_profile_rules.h"
+#include "dpad_toggle_shortcut.h"
 #include "town.h"
 #include "weapon_tree_ui.h"
 #include "hooks.h"
@@ -159,7 +162,7 @@ bool g_screen_touched = false;
 // (the PC) The editor opened without the touch controls on the screen (a keyboard and a mouse, a controller): the HUD's
 // parts alone, the mouse drags them and its wheel sizes them, and the panel only has what they use
 bool g_edit_hud = false;
-const char *pc_say(const char *en, const char *es) { return settings_spanish() ? es : en; }
+const char *pc_say(const char *en, const char *es) { return settings_message(settings_language(), en, es); }
 #endif
 
 // The lock-on ([Controls] LockOn in mh4u-app.ini, the settings panel's row; on unless turned off): the Lock-on button
@@ -191,18 +194,20 @@ enum { TB_ATTACKS, TB_DODGE, TB_GUARD, TB_SHEATHE, TB_START, TB_SELECT, TB_DPAD,
        TB_CAMRIGHT,                 // (a drag turns the camera only from the screen's right half: 1.0.2, off by default)
        TB_MAPBTN,                   // (1.0.2: the map's button, C_MAPTOG)
        TB_WEAPON_TREE,              // (1.0.2: the Smithy's weapon tree's button, weapon_tree_ui.h; the MHGU port's ShowWeaponTree)
+       TB_MENU_SWIPE,               // empty-screen swipes navigate menus when their state is unknown
        TB_COUNT };
 const char *const TB_KEY[TB_COUNT] = {"attacks", "dodge", "guard", "sheathe", "start", "select", "dpad", "l", "zl", "zr",
                                       "screen", "stick", "ranged", "fire", "second", "aim", "ranged_special", "ammo",
                                       "menu_dpad", "item_arrows", "stick_run", "guard_slide", "lock_on", "floating_stick",
-                                      "menu_lr", "dpad_menus", "slide_both", "camera_right_half", "map_button", "weapon_tree"};
+                                      "menu_lr", "dpad_menus", "slide_both", "camera_right_half", "map_button", "weapon_tree",
+                                      "menu_swipe"};
 // (off: SELECT and the d-pad in a hunt, which MH4U's hunts don't need, and the floating stick. The item bar has no
 // arrows: a tap on it uses the item, a swipe turns it, a long press opens it. The menu pad's L and R on and the d-pad in
 // menus off: as up to 0.1.9.3. A slide between buttons keeps both, the owner's call for 1.0.1. The camera from either
 // half of the screen, as before. The map's button and the weapon tree's on, 1.0.2)
 const bool TB_DEFAULT[TB_COUNT] = {1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1,
                                 0, 0, 0, 0, 0, 0,  // retired ranged-layout settings
-                                1, 1, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1};
+                                1, 1, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1, 0};
 struct Settings {
     int controls = TOUCH_AUTO;
     float camera = 1.0f;   // the camera's turn for a drag (1: about 90 degrees a screen height)
@@ -264,6 +269,9 @@ const char *T(const char *english) { return settings_text(settings_language(), e
 
 // what android_main.cpp knows of the game (ui_set_game_state)
 UiGameState g_game;
+int g_profile_auto_weapon = -1;
+bool g_profile_auto_enabled = true;
+void profile_weapon_changed(const UiGameState &state);
 // The parts of the game's HUD (UiGameState::hud, Port::Hooks::HudPartKey's order), and their names in the editor
 enum { HP_CLOCK, HP_BARS, HP_SHARPNESS, HP_PARTY, HP_MAP, HP_TARGET, HP_ITEMS };
 const char *const HUD_KEY[UiGameState::HUD_PARTS] = {"clock", "bars", "sharpness", "party", "map", "target", "items"};
@@ -282,7 +290,7 @@ uint64_t g_menu_on_ns;  // when the last one opened (SDL ticks: the menu pad tak
 
 // ------------------------------------------------------------------ the controls and their default places
 enum Ctl {
-    C_ATTACK, C_DODGE, C_R, C_ZR, C_ZL, C_L, C_MENU, C_SCREEN, C_SETTINGS, C_SHEATHE, C_LAYOUT, C_HEAVY, C_LIGHT,
+    C_ATTACK, C_DODGE, C_R, C_ZR, C_ZL, C_L, C_MENU, C_SCREEN, C_SETTINGS, C_SHEATHE, C_DPAD_TOGGLE, C_HEAVY, C_LIGHT,
     C_CORNER, C_HSELECT, C_HDPAD,
     C_RFIRE, C_RSECOND, C_RAIM, C_RSPECIAL, C_RDODGE, C_RSHEATHE, C_AMMO_UP, C_AMMO_DOWN,  // (a bow's or a bowgun's)
     C_TOWN,                                                                                // (a town's: town.h)
@@ -303,6 +311,7 @@ enum Ctl {
     C_COUNT
 };
 const int C_LAID = C_STICK + 1;
+static_assert(C_COUNT <= 64, "Control masks must fit in uint64_t");
 // The menu pad (C_MPAD), in its base's radius: a thumb within MPAD_GRAB is its, before anything else (a tap on its
 // edge is a step that way, never a tab); a direction comes on past MPAD_ON and stays down to MPAD_OFF (the MHGU port's)
 const float MPAD_GRAB = 1.35f, MPAD_ON = .35f, MPAD_OFF = .25f;
@@ -343,7 +352,8 @@ const Def DEFS[C_COUNT] = {
     {"settings", "Settings", I_GEAR, "", 0, false, .065f, .67f, .04f},
     // sheathe: Y with the weapon out (sheathed, Y uses the item: the item bar's tap); left of the pill's upper half
     {"sheathe", "Sheathe  Y", I_SHEATHE, "Y", BTN_Y, true, .44f, .54f, .046f},
-    {"layout", "Hunt / menus", I_LAYOUT, "", 0, false, .17f, .67f, .04f},
+    // Reuse the retired layout switch's slot so existing control IDs and mask bits stay fixed.
+    {"dpad_toggle", "D-pad toggle", I_DPAD, "", 0, false, .17f, .67f, .04f},
     // the attack buttons as two of their own (STYLE_SEPARATE), and as one band round the screen's corner, above the
     // item bar (STYLE_CORNER: x, y the band's outer edge from the screen's edges, r the radius of its middle line at the
     // bend)
@@ -495,7 +505,7 @@ bool hideable(int i) {
 // too, faded, for its Show); in a menu of the game's nothing changes (its d-pad is always there: no menu pad)
 bool emu_mode(int i, bool menu) {
     if (i != C_SETTINGS && (g_off >> i & 1) && !g_town_edit) return false;
-    if (emu_ctl(i) || i == C_SETTINGS || i == C_STICK) return true;
+    if (emu_ctl(i) || i == C_SETTINGS || i == C_STICK || i == C_DPAD_TOGGLE) return true;
     if (i == C_TOWN) return !menu && (g_town_edit || town_available());
     if (i == C_TREE) return show(TB_WEAPON_TREE) && (g_town_edit || weapon_tree_available());  // (1.0.2: the Smithy's)
     if (i == C_SCREEN) return show(TB_SCREEN);
@@ -514,7 +524,7 @@ bool in_mode(int i, bool menu) {
     if (i == C_TREE) return show(TB_WEAPON_TREE) && (g_town_edit || weapon_tree_available());  // (1.0.2: the Smithy's)
     // (the run button: with show_stick_run 0, in a hunt and in towns, either layout, never in a menu - R turns its pages)
     if (i == C_RUN) return !menu && !show(TB_STICKRUN);
-    if (i == C_LAYOUT) return false;  // (the menu layout's button: gone, the game says when a menu is open)
+    if (i == C_DPAD_TOGGLE) return true;
     if (i == C_MPAD) return show(TB_MDPAD) && mpad_menu(menu);
     if (of_mpad(i)) return show(TB_MDPAD) && mpad_member(i) && mpad_menu(menu);
     if (i == C_MY) return !show(TB_SHEATHE) && (menu || g_town_edit);
@@ -595,6 +605,7 @@ const int IMAGE_NAME = 48;  // (a picture's file name, Layout.image)
 // size about the bar's middle (1: the bar and a margin of 15 % of its height round it, as up to 1.0)
 const float ITEM_ZONE_MIN = .5f, ITEM_ZONE_MAX = 2.0f;
 const int PROFILES_N = 10;  // the layout profiles (below)
+const size_t PROFILE_NAME_MAX = 63;
 const int HUD_N = UiGameState::HUD_PARTS;
 struct Layout {
     float x[C_COUNT], y[C_COUNT], scale[C_COUNT];
@@ -602,6 +613,8 @@ struct Layout {
     int kind;                         // KIND_*: layout_kind in the file (none: the port's own)
     int profile;                      // the profile it is, 1..PROFILES_N (profile in touch_layout.txt; none: 1)
     bool profile_line;                // (the file named it: one without was made before the profiles)
+    std::string profile_name;          // the player's name for this slot (profile_name in its file)
+    int profile_weapon = -1;           // weapon class bound to this layout; -1 none
     uint64_t off;                     // the emulator-style layout's controls hidden in its editor (hidden <key>)
     uint64_t hold;                    // controls that stay pressed: a tap presses, the next lets go (hold <key>)
     float fps_x, fps_y;               // the FPS counter's middle, in the screen's width and height; < 0 its own place,
@@ -639,7 +652,8 @@ void def_place(int kind, int i, float *x, float *y) {
 Layout defaults() {
     Layout l = {};
     for (int i = 0; i < C_COUNT; i++) def_place(KIND_OURS, i, &l.x[i], &l.y[i]), l.scale[i] = 1.0f;  // (the menu layout's: unused)
-    l.kind = KIND_OURS, l.style = STYLE_SEPARATE, l.profile = 1, l.fps_x = l.fps_y = -1.0f, l.item_zone = 1.0f;
+    l.kind = KIND_OURS, l.style = STYLE_SEPARATE, l.profile = 1, l.profile_weapon = -1;
+    l.fps_x = l.fps_y = -1.0f, l.item_zone = 1.0f;
     l.bars_x = l.bars_y = -1.0f, l.bars_k = 1.0f;
     l.items_x = l.items_y = -1.0f, l.items_k = 1.0f;
     l.chat_x = l.chat_y = -1.0f, l.chat_k = 1.0f;
@@ -669,6 +683,18 @@ int ctl_by_key(const char *key) {
         if (!strcmp(key, DEFS[i].key)) return i;
     return -1;
 }
+bool profile_name_clean(const std::string &value, std::string *clean) {
+    size_t first = 0, last = value.size();
+    while (first < last && isspace((unsigned char)value[first])) first++;
+    while (last > first && isspace((unsigned char)value[last - 1])) last--;
+    if (last - first > PROFILE_NAME_MAX) return false;
+    for (size_t i = first; i < last; i++) {
+        const unsigned char c = (unsigned char)value[i];
+        if (c < 0x20 || c == 0x7f) return false;
+    }
+    *clean = value.substr(first, last - first);
+    return true;
+}
 // A file's text, whole (false: it can't be read)
 bool read_text(const std::string &path, std::string *out) {
     out->clear();
@@ -688,6 +714,7 @@ void parse_layout(const std::string &text, Layout *l, bool settings) {
     // Retired selectors cannot override the single layout; keep all saved positions and sizes.
     *l = defaults();
     if (settings) {
+        g_profile_auto_enabled = true;
         for (int b = 0; b < TB_COUNT; b++) g_set.show[b] = TB_DEFAULT[b];
         for (int k = 0; k < COMBOS_OLD; k++) g_combo[k] = 0;
         g_epanel = EditPanel{};
@@ -701,6 +728,16 @@ void parse_layout(const std::string &text, Layout *l, bool settings) {
         if (!ls.empty() && ls.back() == '\r') ls.pop_back();
         const char *line = ls.c_str();
         if (line[0] == '#') continue;
+        if (ls.compare(0, 13, "profile_name ") == 0) {
+            std::string name;
+            if (profile_name_clean(ls.substr(13), &name)) l->profile_name = std::move(name);
+            continue;
+        }
+        int bound_weapon;
+        if (!strncmp(line, "profile_weapon ", 15) && sscanf(line, "profile_weapon %d %c", &bound_weapon, word) == 1) {
+            l->profile_weapon = touch_profile_rules::valid_weapon(bound_weapon) ? bound_weapon : -1;
+            continue;
+        }
         // (1.0.2: combo <n> <buttons>, "-" none: the layout's own combined buttons; an older version skips the line)
         {
             int k;
@@ -729,6 +766,10 @@ void parse_layout(const std::string &text, Layout *l, bool settings) {
             }
         }
         int n = sscanf(line, "%39s %f %f %f", key, &x, &y, &s);
+        if (settings && n >= 2 && !strcmp(key, "auto_weapon_layout")) {
+            g_profile_auto_enabled = x != 0;
+            continue;
+        }
         if (n >= 2 && !strcmp(key, "profile")) {
             if (x >= 1 && x <= PROFILES_N) l->profile = (int)x, l->profile_line = true;
             continue;
@@ -813,6 +854,8 @@ void write_layout_lines(FILE *f, const Layout &l, const float (*hud)[HUD_V]) {
     fprintf(f, "# the layout's kind (0 the port's own, 1 emulator-style), its profile (1 to %d), the FPS counter's middle (in "
                "the screen's width and height; -1 -1 its own place)\n", PROFILES_N);
     fprintf(f, "layout_kind %d\nprofile %d\nfps_counter %.4f %.4f\n", l.kind, l.profile, l.fps_x, l.fps_y);
+    if (!l.profile_name.empty()) fprintf(f, "profile_name %s\n", l.profile_name.c_str());
+    if (touch_profile_rules::valid_weapon(l.profile_weapon)) fprintf(f, "profile_weapon %d\n", l.profile_weapon);
     fprintf(f, "# the monsters' health bars: their top right corner (in the top screen's width and height from its left and "
                "top; -1 -1 their own place) and size\nmonster_bars %.4f %.4f %.2f\n", l.bars_x, l.bars_y, l.bars_k);
     fprintf(f, "# the quick items' piece: its middle (in the window's width and height; -1 -1 its own place) and size\n"
@@ -841,6 +884,7 @@ void save_layout(const Layout &l) {
     if (!f) { fprintf(stderr, "[touch] could not save %s\n", g_layout_path.c_str()); return; }
     write_layout_lines(f, l, nullptr);
     fprintf(f, "# shown while no controller is connected (auto), always (on) or never (off: the settings button alone)\n");
+    fprintf(f, "auto_weapon_layout %d\n", g_profile_auto_enabled ? 1 : 0);
     fprintf(f, "controls %s\nopacity %.2f\ncamera_speed %.2f\n", CONTROLS_KEY[g_set.controls], g_set.opacity, g_set.camera);
     fprintf(f, "# the camera's drag smoothed (0 off, 1 the most)\ncamera_smooth %.2f\n", g_set.smooth);
     fprintf(f, "# which of the game's buttons show (1) or not (0)\n");
@@ -968,6 +1012,13 @@ bool profile_write(int n, const Layout &l, const float (*hud)[HUD_V]) {
     if (!ok) fprintf(stderr, "[touch] profiles: %s can't be written\n", path.c_str());
     return ok;
 }
+void profile_copy_metadata(int n, const Layout &current, Layout *destination) {
+    Layout kept;
+    if (n == current.profile) kept = current;
+    else if (!load_profile_file(profile_path(n), &kept)) kept = defaults();
+    destination->profile_name = kept.profile_name;
+    destination->profile_weapon = kept.profile_weapon;
+}
 // (1.0.2) Before another profile takes the place of the one in use: one that has no file yet (a fresh install's profile
 // 1, played with but never saved in a slot; a layout of before the profiles that couldn't be copied) is written now, so
 // that coming back to it finds it as it was, not empty (and then New's defaults)
@@ -980,7 +1031,8 @@ void keep_in_use(const Layout &l, const float (*hud)[HUD_V]) {
 bool same_layout(const Layout &a, const Layout &b) {
     for (int i = 0; i < C_COUNT; i++)
         if (a.x[i] != b.x[i] || a.y[i] != b.y[i] || a.scale[i] != b.scale[i] || strcmp(a.image[i], b.image[i])) return false;
-    return a.style == b.style && a.kind == b.kind && a.off == b.off && a.hold == b.hold && a.fps_x == b.fps_x &&
+    return a.style == b.style && a.kind == b.kind && a.profile_name == b.profile_name && a.profile_weapon == b.profile_weapon &&
+           a.off == b.off && a.hold == b.hold && a.fps_x == b.fps_x &&
            a.fps_y == b.fps_y && a.bars_x == b.bars_x && a.bars_y == b.bars_y && a.bars_k == b.bars_k &&
            a.items_x == b.items_x && a.items_y == b.items_y && a.items_k == b.items_k && a.chat_x == b.chat_x &&
            a.chat_y == b.chat_y && a.chat_k == b.chat_k && !strcmp(a.knob, b.knob) &&
@@ -1331,6 +1383,7 @@ int hit(const Layout &l, float x, float y, float w, float h, int *part, float sl
     int best = -1;
     float bd = 1e30f;
     for (int i = 0; i < C_COUNT; i++) {
+        if (i == C_DPAD_TOGGLE && !editing) continue;  // Its module owns the complete tap, without game input.
         if (!in_mode(i, menu) || (i == C_STICK && !stick) || (of_mpad(i) && (!pad_ready || (editing && i != C_MPAD)))) continue;
         if (!editing && covered(l, i, w, h)) continue;
         if (!editing && menu && under_mpad(l, i, w, h)) continue;
@@ -1380,7 +1433,7 @@ struct Finger {
     int ctl, part;       // the control (F_BUTTON, F_EDIT), the pill's part
     float x, y, x0, y0;  // pixels: now, where it landed
     uint64_t t0;
-    float swipe, swipe_y;  // the item bar, a menu's cursor: pixels swiped since the last step
+    touch_swipe::Gesture swipe;  // item-bar and menu swipes, accumulated and paced independently
     bool moved, done;
     uint64_t btn;          // a control of the ranged layout: what it pressed when it landed (the weapon may go out under it)
     uint64_t f0;           // the game's frame when it landed (g_frames)
@@ -1474,6 +1527,7 @@ const int IMG_MAX = 60;         // (the pictures the editor's window lists)
 struct ImgName { char n[IMAGE_NAME]; };
 struct State {
     Finger f[10];
+    dpad_toggle_shortcut::State dpad_shortcut;
     uint64_t aim_latch;  // a tap on the aim: its button held for the game until the next tap (it aims only while held)
     // the editor: each part of the game's HUD where the player puts it (Port::Hooks' hud_<key>, the top screen's
     // pixels; the game shows it there while it is dragged), and where it was when the editor opened (Cancel)
@@ -1487,7 +1541,6 @@ struct State {
     float cam_rest_x, cam_rest_y;  // (camera_smooth: pixels dragged and not given to the camera yet)
     uint64_t held;           // buttons held by fingers
     uint64_t last_ns;        // the last touch
-    uint64_t step_ns;        // when a drag may move a menu's cursor again
     Pulse pulse[8];
     bool run;                // running: R held (the stick's locked run, or the Run button held)
     bool run_lock;           // the stick's run locked (show_stick_run): the thumb lifted on the lock circle, the
@@ -1549,6 +1602,7 @@ struct State {
     int prof_pick, prof_arm, prof_btn;
     bool prof_used[PROFILES_N];
     int prof_kind[PROFILES_N];
+    std::string prof_name[PROFILES_N];
     char prof_say[200];
     // the pictures' window (its Image button): the files of the images folder, the page shown, its button held down
     bool img_open, img_knob;  // (img_knob: the stick's window picks its knob's picture, not its base's)
@@ -1699,6 +1753,26 @@ void item_step(State &s, int dir) {
 // A swipe on the bar a step's length to the right (1) or the left (-1): the strip follows the finger, as on the touch
 // screen's own item bar (a swipe to the right brings the item on the left: Y's way)
 void item_swipe(State &s, int finger) { item_step(s, -finger); }
+void item_swipe_step(State &s, Finger &f, uint64_t now, float threshold) {
+    if (f.done) return;
+    if (g_ranged && fabsf(f.swipe.y) >= threshold * 1.3f && fabsf(f.swipe.y) > fabsf(f.swipe.x)) {
+        ammo_step(s, f.swipe.y < 0 ? 1 : -1), haptics_tap();
+        f.done = true;
+        return;
+    }
+    const auto direction = touch_swipe::take(f.swipe, threshold, now, 170 * MS);
+    if (direction == touch_swipe::Direction::Right) item_swipe(s, 1), haptics_tap();
+    else if (direction == touch_swipe::Direction::Left) item_swipe(s, -1), haptics_tap();
+}
+void menu_swipe_step(State &s, Finger &f, uint64_t now) {
+    if (s.cursor.n >= 2) return;
+    const auto direction = touch_swipe::take(f.swipe, .075f * s.h, now, 120 * MS);
+    const uint64_t button = direction == touch_swipe::Direction::Right ? BTN_RIGHT
+                          : direction == touch_swipe::Direction::Left ? BTN_LEFT
+                          : direction == touch_swipe::Direction::Down ? BTN_DOWN
+                          : direction == touch_swipe::Direction::Up ? BTN_UP : 0;
+    if (button) seq_add(s.cursor, button, now), haptics_tap();
+}
 // A tap on the bar uses the item (Y). With the weapon out Y puts it away first, and the item is used once it is away
 // (Y again, a moment after the game says the weapon is sheathed; given up after a while, or when another control is
 // pressed meanwhile)
@@ -1940,12 +2014,12 @@ bool holdable(int i) {
     return !(i == C_ATTACK || i == C_CORNER || i == C_STICK || is_dpad(i) || i == C_MPAD || i == C_SETTINGS || i == C_LOCKON ||
              i == C_MAPTOG ||
              i == C_ITEML || i == C_ITEMR || i == C_RUNLOCK || i == C_AMMO_UP || i == C_AMMO_DOWN || i == C_RAIM ||
-             i == C_SCREEN || i == C_TOWN || i == C_LAYOUT);
+             i == C_SCREEN || i == C_TOWN || i == C_DPAD_TOGGLE);
 }
 // A picture of the player's (Layout.image) can be on any control the editor moves (1.0.1: up to 1.0 the round buttons
 // alone, not the pill, the band, the stick, the d-pads, the menu pad nor the sprint lock's circle), and on the menu pad's
 // SELECT (1.0.2: it goes with the pad, its picture is its own; the tabs have none)
-bool image_ok(int i) { return (i >= 0 && i < C_LAID) || i == C_MSELECT; }
+bool image_ok(int i) { return (i >= 0 && i < C_LAID && i != C_DPAD_TOGGLE) || i == C_MSELECT; }
 // A line under the editor's panel for a few seconds (what a profile's action did, once its window closed)
 void edit_note(State &s, const char *text) {
     snprintf(s.note, sizeof s.note, "%s", text);
@@ -2080,6 +2154,7 @@ void edit_begin(State &s) {
     s.open_slot = s.layout.profile, s.prof_open = s.img_open = false, s.note_until = 0;
     s.base = s.layout, memcpy(s.base_hud, s.hud_at, sizeof s.base_hud);
     for (Finger &f : s.f) f.kind = F_NONE;
+    s.dpad_shortcut = {};
     s.stick_on = false, s.held = 0;
     unlatch(s, ~0ull, "the editor");
     run_end(s, "the editor");
@@ -2185,10 +2260,11 @@ void edit_end(State &s, bool keep) {
         save_layout(s.layout), s.saved = s.layout;
         if (!profile_write(s.layout.profile, s.layout, s.hud_at)) {
             const char *msg = "The layout is in use, but profile %d couldn't be saved in its folder. Is the save folder there?";
-            char en[200], es[200];
+            char en[200], es[200], zh[200];
             snprintf(en, sizeof en, settings_text(0, msg), s.layout.profile);
             snprintf(es, sizeof es, settings_text(1, msg), s.layout.profile);
-            settings_panel_notice(en, es);
+            snprintf(zh, sizeof zh, settings_text(2, msg), s.layout.profile);
+            settings_panel_notice(en, es, 8, zh);
         }
     } else {
         s.layout = s.saved;
@@ -2249,7 +2325,16 @@ void prof_window(float w, float h, Rect *win, Rect slot[PROFILES_N], Rect btn[PA
     for (int i = 0; i < PA_COUNT; i++) btn[i] = {x0 + gap + i * (bw + gap), by0, x0 + gap + i * (bw + gap) + bw, by0 + bh, true};
 }
 void prof_refresh(State &s) {
-    for (int i = 0; i < PROFILES_N; i++) s.prof_used[i] = profile_info(i + 1, &s.prof_kind[i]);
+    for (int i = 0; i < PROFILES_N; i++) {
+        if (i + 1 == s.layout.profile) {
+            s.prof_used[i] = true, s.prof_kind[i] = s.layout.kind, s.prof_name[i] = s.layout.profile_name;
+            continue;
+        }
+        Layout l;
+        s.prof_used[i] = load_profile_file(profile_path(i + 1), &l);
+        s.prof_kind[i] = s.prof_used[i] ? l.kind : KIND_OURS;
+        s.prof_name[i] = s.prof_used[i] ? l.profile_name : std::string();
+    }
 }
 void prof_say(State &s, const char *english, int n) { snprintf(s.prof_say, sizeof s.prof_say, T(english), n); }
 void prof_open(State &s) {
@@ -2303,6 +2388,8 @@ void prof_action(State &s, int a) {
             break;
         }
         if (n != s.open_slot) keep_in_use(s.saved, s.hud_open);
+        profile_copy_metadata(n, s.layout, &s.layout);
+        s.layout.profile = n;
         if (!profile_write(n, s.layout, s.hud_at)) {
             prof_say(s, "Profile %d couldn't be saved. Is the save folder there?", n);
             break;
@@ -2320,6 +2407,8 @@ void prof_action(State &s, int a) {
             break;
         }
         Layout l = defaults();
+        profile_copy_metadata(n, s.layout, &l);
+        l.profile = n;
         l.has_hud = true, l.has_combos = true;  // (the HUD's parts at the game's places; no combined buttons)
         keep_in_use(s.saved, s.hud_open);
         slot_into_editor(s, n, l), s.prof_open = false, set_base(s);
@@ -2508,6 +2597,7 @@ void edit_button(State &s, int i, const Rect *btn, uint64_t now, int again) {
     case E_DEFAULTS: {  // (the kind's own: the profile stays the one it is)
         Layout was = s.layout;
         s.layout = defaults(), s.layout.profile = was.profile, s.layout.profile_line = was.profile_line;
+        s.layout.profile_name = was.profile_name, s.layout.profile_weapon = was.profile_weapon;
         memcpy(s.layout.combo, was.combo, sizeof was.combo), s.layout.has_combos = true;  // (they stay: not a placement)
 #ifndef __ANDROID__
         if (g_edit_hud) {  // (the HUD's parts alone: the touch controls, not shown, stay as they were)
@@ -2775,12 +2865,60 @@ void pad_hidden_tap(State &s, uint64_t now) {
     s.pad_said = true;
     std::string name = controls_real_pad_name();
     const char *msg = "%s counts as a controller, so the touch controls are hidden. To show them anyway: gear, Controls, Show the touch controls, Always.";
-    char en[400], es[400];
+    char en[400], es[400], zh[400];
     snprintf(en, sizeof en, settings_text(0, msg), name.empty() ? settings_text(0, "A device") : name.c_str());
     snprintf(es, sizeof es, settings_text(1, msg), name.empty() ? settings_text(1, "A device") : name.c_str());
-    settings_panel_notice(en, es);
+    snprintf(zh, sizeof zh, settings_text(2, msg), name.empty() ? settings_text(2, "A device") : name.c_str());
+    settings_panel_notice(en, es, 8, zh);
     fprintf(stderr, "[touch] taps on the game with the controls hidden by a controller (%s): the notice said why\n",
             name.empty() ? "?" : name.c_str());
+}
+// The switch has its own saved geometry and remains available while the d-pad is hidden.
+bool dpad_shortcut_geo(const State &s, Geo *out, bool *shown) {
+    if (!s.visible || s.edit || s.w <= 0 || s.h <= 0) return false;
+    if (covered(s.layout, C_DPAD_TOGGLE, s.w, s.h) ||
+        (s.menu && under_mpad(s.layout, C_DPAD_TOGGLE, s.w, s.h))) return false;
+    *out = place(s.layout, C_DPAD_TOGGLE, s.w, s.h);
+    if (out->r <= 0) return false;
+    *shown = s.layout.kind == KIND_EMU ? (s.layout.off >> C_EDPAD & 1) == 0 : show(TB_DPAD);
+    return true;
+}
+void dpad_shortcut_toggle(State &s) {
+    Geo g;
+    bool shown;
+    if (!dpad_shortcut_geo(s, &g, &shown)) return;
+    const bool emu = s.layout.kind == KIND_EMU;
+    if (emu) {
+        s.layout.off ^= 1ull << C_EDPAD;
+        publish(s.layout);
+    } else {
+        g_set.show[TB_DPAD] = !shown;
+    }
+    s.saved = s.layout;
+    for (Finger &f : s.f)
+        if (shown && f.kind == F_BUTTON && f.ctl == (emu ? C_EDPAD : C_HDPAD)) f.done = true;
+    recompute_held(s);
+    save_layout(s.layout);
+    if (emu) {
+        float hud[HUD_N][HUD_V];
+        hud_now(hud);
+        profile_write(s.layout.profile, s.layout, hud);
+    }
+}
+bool dpad_shortcut_event(State &s, const SDL_Event &e, float x, float y) {
+    Geo g;
+    bool shown;
+    const auto phase = e.type == SDL_EVENT_FINGER_DOWN ? dpad_toggle_shortcut::Phase::Down
+                      : e.type == SDL_EVENT_FINGER_MOTION ? dpad_toggle_shortcut::Phase::Move
+                      : e.type == SDL_EVENT_FINGER_UP ? dpad_toggle_shortcut::Phase::Up
+                      : dpad_toggle_shortcut::Phase::Cancel;
+    if (!dpad_shortcut_geo(s, &g, &shown)) {
+        const bool owned = s.dpad_shortcut.active && s.dpad_shortcut.finger == (std::int64_t)e.tfinger.fingerID;
+        if (owned && phase != dpad_toggle_shortcut::Phase::Down) s.dpad_shortcut = {};
+        return owned;
+    }
+    return dpad_toggle_shortcut::event(s.dpad_shortcut, phase, (std::int64_t)e.tfinger.fingerID, x, y, g.c.x, g.c.y,
+                                       g.r, true, [&] { dpad_shortcut_toggle(s); });
 }
 bool finger_event(const SDL_Event &e) {
     State &s = g_s;
@@ -2802,6 +2940,13 @@ bool finger_event(const SDL_Event &e) {
         edit_event(s, e, x, y);
         return true;
     }
+    if (dpad_shortcut_event(s, e, x, y)) {
+        s.last_ns = now;
+        if (e.type == SDL_EVENT_FINGER_DOWN)
+            for (Finger &f : s.f)
+                if (f.kind != F_NONE) f.multi = true;
+        return true;
+    }
     if (e.type == SDL_EVENT_FINGER_DOWN) {
         bool gear = false;  // (1.0.2: the settings button over the touch screen's corner takes its finger: it never moves)
         if (s.visible || s.gear_only) {
@@ -2816,6 +2961,7 @@ bool finger_event(const SDL_Event &e) {
         if (!f) return true;
         s.last_ns = now;
         *f = {};
+        f->multi = s.dpad_shortcut.active;
         f->id = e.tfinger.fingerID, f->x = f->x0 = x, f->y = f->y0 = y, f->t0 = now, f->f0 = g_frames;
         f->from_group = f->kept_ctl = -1, f->mouse = e.tfinger.touchID == SDL_MOUSE_TOUCHID, f->join_ns = 0;
         f->cam_off = show(TB_CAMRIGHT) && x < s.w * .5f;  // (the camera from the right half only: S-CAM, 1.0.2)
@@ -2927,31 +3073,17 @@ bool finger_event(const SDL_Event &e) {
     if (e.type == SDL_EVENT_FINGER_MOTION) {
         float dx = x - f->x, dy = y - f->y;
         if (hypotf(x - f->x0, y - f->y0) > .025f * s.h) f->moved = true;
-        if (f->kind == F_CAMERA && s.menu && s.visible) {  // a drag moves the cursor, following the finger, a step every so far
-            f->swipe += dx, f->swipe_y += dy;
-            float ax = fabsf(f->swipe), ay = fabsf(f->swipe_y), step = .075f * s.h;
-            if (now >= s.step_ns && s.cursor.n < 2 && std::max(ax, ay) >= step) {  // (a step or two ahead at most)
-                bool across = ax > ay;
-                seq_add(s.cursor, across ? (f->swipe > 0 ? BTN_RIGHT : BTN_LEFT) : (f->swipe_y > 0 ? BTN_DOWN : BTN_UP), now);
-                s.step_ns = now + 120 * MS;  // (each press and the gap after it are the game's to see: s.cursor)
-                f->swipe = across ? f->swipe - copysignf(step, f->swipe) : 0;
-                f->swipe_y = across ? 0 : f->swipe_y - copysignf(step, f->swipe_y);
-                haptics_tap();
-            }
+        if (f->kind == F_CAMERA && s.visible && (s.menu || show(TB_MENU_SWIPE))) {
+            touch_swipe::add(f->swipe, dx, dy);
+            menu_swipe_step(s, *f, now);
         } else if (f->kind == F_CAMERA || (f->kind == F_BUTTON && (f->ctl == C_RFIRE || f->ctl == C_RAIM) && f->moved && !f->done)) {
             if (f->kind != F_CAMERA || !f->cam_off)  // (show_camera_right_half: not one that landed on the left half)
                 s.cam_dx += dx, s.cam_dy += dy;  // (a drag on the shot or the aim aims while it is held)
         } else if (f->kind == F_STICK) {
             stick_to(s, x, y);
-        } else if (f->kind == F_ITEM) {  // a swipe turns the bar, an item every so far; up or down with a gun: the ammo
-            f->swipe += dx, f->swipe_y += dy;
-            float step = .055f * s.h;
-            if (g_ranged && !f->done && fabsf(f->swipe_y) >= step * 1.3f && fabsf(f->swipe_y) > fabsf(f->swipe)) {
-                ammo_step(s, f->swipe_y < 0 ? 1 : -1), haptics_tap();
-                f->done = true;  // (one step a swipe: each takes a moment, and two would look like none)
-            }
-            while (!f->done && f->swipe >= step) item_swipe(s, 1), f->swipe -= step, haptics_tap();
-            while (!f->done && f->swipe <= -step) item_swipe(s, -1), f->swipe += step, haptics_tap();
+        } else if (f->kind == F_ITEM) {  // a swipe turns the bar, paced like a held item arrow
+            touch_swipe::add(f->swipe, dx, dy);
+            item_swipe_step(s, *f, now, .055f * s.h);
         } else if (f->kind == F_BUTTON && is_dpad(f->ctl)) {  // the d-pad: the direction the thumb is in now
             int part = dpad_part(place(s.layout, f->ctl, s.w, s.h), x, y, f->part);
             if (part != f->part) f->part = part, recompute_held(s), haptics_tap();
@@ -2997,16 +3129,15 @@ bool finger_event(const SDL_Event &e) {
     // up / cancelled. (Where the finger lifted counts too: a quick flick can come with no motion between its down and
     // its up, and on the item bar that was a tap: the item used instead of the bar turned)
     if (hypotf(x - f->x0, y - f->y0) > .025f * s.h) f->moved = true;
+    if (f->kind == F_CAMERA && s.visible && (s.menu || show(TB_MENU_SWIPE)) && e.type == SDL_EVENT_FINGER_UP) {
+        touch_swipe::add(f->swipe, x - f->x, y - f->y);
+        menu_swipe_step(s, *f, now);
+    }
     if (f->kind == F_ITEM && e.type == SDL_EVENT_FINGER_UP && !f->done) {
-        f->swipe += x - f->x, f->swipe_y += y - f->y;
+        touch_swipe::add(f->swipe, x - f->x, y - f->y);
         float step = .055f * s.h;
-        if (g_ranged && fabsf(f->swipe_y) >= step * 1.3f && fabsf(f->swipe_y) > fabsf(f->swipe)) {
-            ammo_step(s, f->swipe_y < 0 ? 1 : -1), haptics_tap();
-            f->done = true;
-        }
-        // (the last bit of a swipe: an item more once it is most of a step, as the finger lifting ends it)
-        while (!f->done && f->swipe >= step * .6f) item_swipe(s, 1), f->swipe -= step, haptics_tap();
-        while (!f->done && f->swipe <= -step * .6f) item_swipe(s, -1), f->swipe += step, haptics_tap();
+        // A quick flick can finish one partial step on release; the same time gate still applies.
+        item_swipe_step(s, *f, now, step * .6f);
     }
     bool tap = !f->moved && now - f->t0 < 300 * MS && e.type == SDL_EVENT_FINGER_UP;
     bool cancel = e.type == SDL_EVENT_FINGER_CANCELED;
@@ -3042,7 +3173,7 @@ bool finger_event(const SDL_Event &e) {
         }
     }
     if (f->kind == F_ITEM && s.bar_open && f->id == s.bar_finger) bar_close(s);
-    if (f->kind == F_ITEM && tap && !f->done && !s.bar_open && fabsf(f->swipe) < .02f * s.h && fabsf(f->swipe_y) < .02f * s.h)
+    if (f->kind == F_ITEM && tap && !f->done && !s.bar_open && fabsf(f->swipe.x) < .02f * s.h && fabsf(f->swipe.y) < .02f * s.h)
         item_use(s), haptics_tap();  // a tap: the item (Y)
     // the settings button: a tap opens the settings (a long press opened the editor: touch_frame)
     if (f->kind == F_BUTTON && f->ctl == C_SETTINGS && !f->done && e.type == SDL_EVENT_FINGER_UP) ui_open_settings();
@@ -3070,8 +3201,10 @@ void frame_input(State &s, bool controller, UiInput &out) {
         s.menu = g_menu_layout;     // it takes away let go, its taps and a drag's steps waiting are dropped)
         if (s.menu) g_menu_on_ns = now;
         else s.menu_off_ns = now;
-        for (Finger &f : s.f)
+        for (Finger &f : s.f) {
             if (f.kind == F_BUTTON && !in_mode(f.ctl, s.menu)) f.done = true;
+            if (f.kind == F_CAMERA) f.swipe = {};
+        }
         if (!s.menu) {
             for (Pulse &p : s.pulse)
                 if (p.menu) p = Pulse{};
@@ -3092,6 +3225,8 @@ void frame_input(State &s, bool controller, UiInput &out) {
             s.bar_open = true, s.bar_finger = f.id;  // (no item used when it lifts: it is no tap)
             haptics_tap();
         }
+        if (f.kind == F_ITEM && !f.done) item_swipe_step(s, f, now, .055f * s.h);
+        if (f.kind == F_CAMERA && s.visible && (s.menu || show(TB_MENU_SWIPE))) menu_swipe_step(s, f, now);
     }
     if (s.bar_open && !item_direct()) bar_close(s);  // (the bar gone: a menu, the hunt over)
     {  // the hooks hold the bar open for the long press
@@ -4184,6 +4319,11 @@ int part_mask(int i, int part) {
 }
 void control_face(ImDrawList *dl, ImFont *font, const Layout &l, int i, float w, float h, const State &s, float a) {
     Geo g = place(l, i, w, h);
+    if (i == C_DPAD_TOGGLE) {
+        const bool on = l.kind == KIND_EMU ? (l.off >> C_EDPAD & 1) == 0 : show(TB_DPAD);
+        dpad_toggle_shortcut::draw(dl, g.c, g.r, on, !s.edit && s.dpad_shortcut.pressed, a);
+        return;
+    }
     bool held = (s.latched >> i & 1) != 0;  // (a tap holds it down: lit)
     if (i == C_RUNLOCK) {  // (the editor's: in a hunt it shows as the thumb pushes toward it, with the stick)
         lock_draw(dl, l, g.c, g.r, a * .8f, false, false);
@@ -4218,6 +4358,7 @@ void control_face(ImDrawList *dl, ImFont *font, const Layout &l, int i, float w,
                 }
             }
         } else {
+            if (floating_stick() && !s.edit) return;
             stick_of(dl, l, g.c, g.c, g.r, a * .8f, false, false);
         }
         return;
@@ -4444,9 +4585,11 @@ void draw_profiles(ImDrawList *dl, ImFont *font, ImFont *title, const State &s, 
         float cx = (r.x0 + r.x1) * .5f, rh = r.y1 - r.y0;
         text_center(dl, font, rh * .34f, ImVec2(cx, r.y0 + rh * .3f), pick ? GLOW : used || editing ? GOLD : fade(INK, .5f), num);
         int kind = editing ? s.layout.kind : s.prof_kind[i];
-        const char *what = used || editing ? T(kind == KIND_EMU ? "Emulator style" : "Ours") : T("Empty");
-        float fs = rh * .13f, tw = font->CalcTextSizeA(fs, FLT_MAX, 0, what).x, room = (r.x1 - r.x0) * .9f;
-        text_center(dl, font, tw > room ? fs * room / tw : fs, ImVec2(cx, r.y0 + rh * .63f), used || editing ? INK : fade(INK, .55f), what);
+        const std::string what = (used || editing) && !s.prof_name[i].empty()
+                                     ? s.prof_name[i]
+                                     : T((used || editing) ? (kind == KIND_EMU ? "Emulator style" : "Ours") : "Empty");
+        float fs = rh * .13f, tw = font->CalcTextSizeA(fs, FLT_MAX, 0, what.c_str()).x, room = (r.x1 - r.x0) * .9f;
+        text_center(dl, font, tw > room ? fs * room / tw : fs, ImVec2(cx, r.y0 + rh * .63f), used || editing ? INK : fade(INK, .55f), what.c_str());
         const char *tag = editing ? T("Editing") : use ? T("In use") : nullptr;
         if (tag) {
             float ts = rh * .12f, tww = font->CalcTextSizeA(ts, FLT_MAX, 0, tag).x;
@@ -4647,7 +4790,7 @@ void draw_editor(ImDrawList *dl, ImFont *font, ImFont *title, const State &s, fl
         float fs = .024f * h, side = DEFS[i].right ? -1.0f : 1.0f;
         ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, 0, t);
         float drop = i == C_MENU || i == C_HSELECT || i == C_ESTART || i == C_ESELECT ? g.r * .5f : 0;  // (START's and SELECT's plates below them)
-        bool top_row = i == C_SETTINGS || i == C_LAYOUT;              // (that row's names side by side above it)
+        bool top_row = i == C_SETTINGS || i == C_DPAD_TOGGLE;         // (that row's names side by side above it)
         ImVec2 below(g.c.x, g.c.y + rr + .03f * h + drop), above(g.c.x, g.c.y - rr - .03f * h);
         ImVec2 inner(g.c.x + side * (g.r * 1.3f + ts.x * .5f), g.c.y), outer(g.c.x - side * (g.r * 1.3f + ts.x * .5f), g.c.y);
         ImVec2 cand[4] = {top_row ? above : below, top_row ? below : above, inner, outer};
@@ -4751,7 +4894,7 @@ void draw_editor(ImDrawList *dl, ImFont *font, ImFont *title, const State &s, fl
     Rect grips[2];
     panel_grips(grab, u, grips);
     for (const Rect &g : grips) grip(dl, g, picked ? GLOW : GOLD);
-    text_center(dl, title, .036f * u, ImVec2((panel.x0 + panel.x1) * .5f, panel.y0 + .045f * u), GLOW, hud_only ? "HUD" : T("Controls and HUD"));
+    text_center(dl, title, .036f * u, ImVec2((panel.x0 + panel.x1) * .5f, panel.y0 + .045f * u), GLOW, T(hud_only ? "HUD" : "Controls and HUD"));
     if (picked) {
         char pct[16];
         snprintf(pct, sizeof pct, "%d%%", (int)lroundf(std::clamp(g_epanel.k, EPANEL_MIN, 1.0f) * 100));
@@ -5015,6 +5158,7 @@ void touch_frame(int width, int height, const UiScreens &screens, bool controlle
 
 void touch_reset() {
     State &s = g_s;
+    s.dpad_shortcut = {};
     for (Finger &f : s.f) f.kind = F_NONE;
     for (Pulse &p : s.pulse) p = Pulse{};
     for (Seq *q : {&s.item, &s.ammo, &s.cursor}) q->n = 0, q->phase = 0;
@@ -5027,7 +5171,38 @@ void touch_reset() {
     unlatch(s, ~0ull, "every finger let go of");
 }
 
-void touch_set_game_state(const UiGameState &state) { g_game = state; }
+namespace {
+void profile_weapon_changed(const UiGameState &state) {
+    if (state.place != Port::Hooks::GameState::PLACE_QUEST || !touch_profile_rules::valid_weapon(state.weapon)) {
+        g_profile_auto_weapon = -1;
+        return;
+    }
+    State &s = g_s;
+    ensure_loaded(s);
+    if (state.weapon == g_profile_auto_weapon) return;
+    if (!g_profile_auto_enabled || s.edit) {
+        g_profile_auto_weapon = state.weapon;
+        return;
+    }
+    int bindings[PROFILES_N];
+    for (int i = 0; i < PROFILES_N; i++) {
+        Layout l;
+        bindings[i] = load_profile_file(profile_path(i + 1), &l) ? l.profile_weapon : -1;
+    }
+    const int n = touch_profile_rules::profile_for_weapon_or_current(bindings, state.weapon, s.layout.profile);
+    if (n != s.layout.profile) touch_profile_use(n);
+    g_profile_auto_weapon = state.weapon;
+}
+void profile_recheck_current_weapon() {
+    g_profile_auto_weapon = -1;
+    profile_weapon_changed(g_game);
+}
+}  // namespace
+
+void touch_set_game_state(const UiGameState &state) {
+    g_game = state;
+    profile_weapon_changed(state);
+}
 
 bool touch_pad_button(const SDL_Event &e) {
     if (e.type != SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.gbutton.button != SDL_GAMEPAD_BUTTON_RIGHT_STICK) return false;
@@ -5304,6 +5479,28 @@ void touch_emu_show(const std::string &key, bool on) {
         fprintf(stderr, "[touch] emulator-style layout: %s %s (the settings)\n", key.c_str(), on ? "shown" : "hidden");
     }
 }
+namespace {
+bool profile_metadata_update(int n, const std::string *name, bool set_weapon, int weapon) {
+    State &s = g_s;
+    ensure_loaded(s);
+    if (n < 1 || n > PROFILES_N || s.edit) return false;
+    Layout l;
+    if (n == s.layout.profile) l = s.layout;
+    else if (!load_profile_file(profile_path(n), &l)) return false;
+    if (name) l.profile_name = *name;
+    if (set_weapon) l.profile_weapon = touch_profile_rules::valid_weapon(weapon) ? weapon : -1;
+    l.profile = n, l.profile_line = true;
+    float hud[HUD_N][HUD_V];
+    const float (*parts)[HUD_V] = l.has_hud ? l.hud : nullptr;
+    if (n == s.layout.profile) {
+        hud_now(hud);
+        memcpy(l.hud, hud, sizeof hud), l.has_hud = true, parts = l.hud;
+    }
+    if (!profile_write(n, l, parts)) return false;
+    if (n == s.layout.profile) s.layout = l, s.saved = l, save_layout(s.layout);
+    return true;
+}
+}  // namespace
 int touch_profile_active() {
     ensure_loaded(g_s);
     return g_s.layout.profile;
@@ -5315,6 +5512,47 @@ int touch_profile_kind(int n) {
     if (profile_info(n, &kind)) return kind;
     return n == g_s.layout.profile ? g_s.layout.kind : -1;  // (in use, its file not written yet: a layout of before)
 }
+std::string touch_profile_name(int n) {
+    ensure_loaded(g_s);
+    if (n < 1 || n > PROFILES_N) return {};
+    if (n == g_s.layout.profile) return g_s.layout.profile_name;
+    Layout l;
+    return load_profile_file(profile_path(n), &l) ? l.profile_name : std::string();
+}
+int touch_profile_weapon(int n) {
+    ensure_loaded(g_s);
+    if (n < 1 || n > PROFILES_N) return -1;
+    if (n == g_s.layout.profile) return g_s.layout.profile_weapon;
+    Layout l;
+    return load_profile_file(profile_path(n), &l) ? l.profile_weapon : -1;
+}
+int touch_profile_current_weapon() {
+    return g_game.place == Port::Hooks::GameState::PLACE_QUEST && touch_profile_rules::valid_weapon(g_game.weapon) ? g_game.weapon : -1;
+}
+bool touch_profile_auto_switch() {
+    ensure_loaded(g_s);
+    return g_profile_auto_enabled;
+}
+void touch_profile_auto_switch_set(bool enabled) {
+    ensure_loaded(g_s);
+    if (g_profile_auto_enabled == enabled) return;
+    g_profile_auto_enabled = enabled;
+    g_profile_auto_weapon = -1;
+    save_layout(g_s.layout);
+    if (enabled) profile_weapon_changed(g_game);
+}
+bool touch_profile_rename(int n, const std::string &name) {
+    std::string clean;
+    if (!profile_name_clean(name, &clean)) return false;
+    return profile_metadata_update(n, &clean, false, -1);
+}
+bool touch_profile_bind_current_weapon(int n) {
+    const int weapon = touch_profile_current_weapon();
+    if (weapon < 0 || !profile_metadata_update(n, nullptr, true, weapon)) return false;
+    profile_recheck_current_weapon();
+    return true;
+}
+bool touch_profile_unbind_weapon(int n) { return profile_metadata_update(n, nullptr, true, -1); }
 bool touch_profile_use(int n) {
     State &s = g_s;
     ensure_loaded(s);
@@ -5331,10 +5569,12 @@ bool touch_profile_store(int n) {
     if (n < 1 || n > PROFILES_N || s.edit) return false;
     float hud[HUD_N][HUD_V];
     hud_now(hud);
-    keep_in_use_now(s, n);
-    if (!profile_write(n, s.layout, hud)) return false;
     Layout l = s.layout;
-    l.profile = n;
+    profile_copy_metadata(n, s.layout, &l);
+    l.profile = n, l.profile_line = true;
+    memcpy(l.hud, hud, sizeof hud), l.has_hud = true;
+    keep_in_use_now(s, n);
+    if (!profile_write(n, l, hud)) return false;
     profile_in_use(s, l, "the settings' Save the current layout here");
     return true;
 }
@@ -5343,6 +5583,7 @@ bool touch_profile_new(int n, int /*kind*/) {
     ensure_loaded(s);
     if (n < 1 || n > PROFILES_N || s.edit) return false;
     Layout l = defaults();
+    profile_copy_metadata(n, s.layout, &l);
     l.profile = n, l.has_hud = true, l.has_combos = true;  // (the HUD's parts at the game's places; no combined buttons)
     keep_in_use_now(s, n);
     if (!profile_write(n, l, l.hud)) return false;

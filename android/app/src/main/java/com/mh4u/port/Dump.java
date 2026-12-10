@@ -54,19 +54,19 @@ final class Dump {
     private byte[] read(RandomAccessFile f, long at, int size) throws Problem {
         try {
             if (at < 0 || at + size > f.length()) throw new Problem(t("El archivo termina antes de tiempo (¿una copia cortada?).",
-                                                                      "The file ends too early (a copy cut short?)."));
+                                                                      LauncherLocale.text("The file ends too early (a copy cut short?).")));
             byte[] b = new byte[size];
             f.seek(at);
             f.readFully(b);
             return b;
         } catch (IOException e) {
-            throw new Problem(t("No se pudo leer el archivo.", "The file could not be read."));
+            throw new Problem(t("No se pudo leer el archivo.", LauncherLocale.text("The file could not be read.")));
         }
     }
 
     private Ncch ncchAt(RandomAccessFile f, long base) throws Problem {
         byte[] h = read(f, base, 0x200);
-        if (!magic(h, 0x100, "NCCH")) throw new Problem(t("No es un juego de 3DS.", "This is not a 3DS game."));
+        if (!magic(h, 0x100, "NCCH")) throw new Problem(t("No es un juego de 3DS.", LauncherLocale.text("This is not a 3DS game.")));
         Ncch n = new Ncch();
         n.base = base;
         n.programId = le64(h, 0x118);
@@ -84,7 +84,7 @@ final class Dump {
     Ncch find(RandomAccessFile f) throws Problem {
         byte[] head = read(f, 0, 0x200);
         if (magic(head, 0x100, "NCSD")) {
-            if (le32(head, 0x124) == 0) throw new Problem(t("La partición del juego está vacía.", "The game's partition is empty."));
+            if (le32(head, 0x124) == 0) throw new Problem(t("La partición del juego está vacía.", LauncherLocale.text("The game's partition is empty.")));
             return ncchAt(f, le32(head, 0x120) * 0x200L);
         }
         if (magic(head, 0x100, "NCCH")) return ncchAt(f, 0);
@@ -99,7 +99,7 @@ final class Dump {
                 case 0x10000: case 0x10003: sigLen = 0x200 + 0x3C; break;
                 case 0x10001: case 0x10004: sigLen = 0x100 + 0x3C; break;
                 case 0x10002: case 0x10005: sigLen = 0x3C + 0x40; break;
-                default: throw new Problem(t("Este .cia no es uno que la app conozca.", "This .cia is not one the app knows."));
+                default: throw new Problem(t("Este .cia no es uno que la app conozca.", LauncherLocale.text("This .cia is not one the app knows.")));
             }
             int th = 4 + sigLen, chunks = th + 0xC4 + 0x24 * 64;
             long titleId = be64(tmd, th + 0x4C);
@@ -112,7 +112,7 @@ final class Dump {
                 if (index == 0) {
                     if ((type & 1) != 0)
                         throw new Problem(t("El .cia está cifrado: tiene que ser una copia descifrada, la tuya.",
-                                            "The .cia is encrypted: it has to be a decrypted copy of your own."));
+                                            LauncherLocale.text("The .cia is encrypted: it has to be a decrypted copy of your own.")));
                     Ncch n = ncchAt(f, pos);
                     n.cia = true;
                     n.ciaTitleId = titleId;
@@ -121,13 +121,13 @@ final class Dump {
                 }
                 pos += size;
             }
-            throw new Problem(t("El .cia no tiene contenido del juego.", "The .cia has no game content."));
+            throw new Problem(t("El .cia no tiene contenido del juego.", LauncherLocale.text("The .cia has no game content.")));
         }
-        throw new Problem(t("No es un juego de 3DS (.3ds, .cci, .cxi o .cia).", "This is not a 3DS game (.3ds, .cci, .cxi or .cia)."));
+        throw new Problem(t("No es un juego de 3DS (.3ds, .cci, .cxi o .cia).", LauncherLocale.text("This is not a 3DS game (.3ds, .cci, .cxi or .cia).")));
     }
 
     byte[] exefsFile(RandomAccessFile f, Ncch n, String name) throws Problem {
-        if (n.exefsSize < 0x200) throw new Problem(t("El juego no tiene ExeFS.", "The game has no ExeFS."));
+        if (n.exefsSize < 0x200) throw new Problem(t("El juego no tiene ExeFS.", LauncherLocale.text("The game has no ExeFS.")));
         byte[] h = read(f, n.base + n.exefsOffset, 0x200);
         for (int i = 0; i < 10; i++) {
             int o = i * 16;
@@ -136,7 +136,7 @@ final class Dump {
             String entry = new String(h, o, len, StandardCharsets.US_ASCII);
             long off = le32(h, o + 8), size = le32(h, o + 12);
             if (size != 0 && entry.equals(name)) {
-                if (0x200 + off + size > n.exefsSize) throw new Problem(t("El ExeFS está dañado.", "The ExeFS is damaged."));
+                if (0x200 + off + size > n.exefsSize) throw new Problem(t("El ExeFS está dañado.", LauncherLocale.text("The ExeFS is damaged.")));
                 return read(f, n.base + n.exefsOffset + 0x200 + off, (int) size);
             }
         }
@@ -209,13 +209,13 @@ final class Dump {
             if ((high == 0x00040000L || high == 0x0004000EL) && (low == USA || low == EUR || low == MH4G)
                     && !GameProfile.accepts(id))
                 throw new Problem(t("La carpeta mezcla juegos de regiones distintas. Guarda los archivos de " + GameProfile.NAME + " en su propia carpeta.",
-                                    "This folder mixes different games or regions. Keep " + GameProfile.NAME + " files in their own folder."));
+                                    LauncherLocale.text("This folder mixes different games or regions. Keep ") + GameProfile.NAME + LauncherLocale.text(" files in their own folder.")));
             String kind = describe(file);
             int slot = "game".equals(kind) ? 0 : "update".equals(kind) ? 1 : -1;
             if (slot < 0) continue;
             if (selected[slot] != null)
                 throw new Problem(t("Hay varios archivos de " + GameProfile.NAME + " para el mismo tipo. Elige una carpeta con un juego y una actualización.",
-                                    "There are multiple " + GameProfile.NAME + " files of the same kind. Choose a folder with one game and one update."));
+                                    LauncherLocale.text("There are multiple ") + GameProfile.NAME + LauncherLocale.text(" files of the same kind. Choose a folder with one game and one update.")));
             selected[slot] = file;
         }
         return selected;
@@ -257,30 +257,30 @@ final class Dump {
             Ncch game = find(g), patch = find(u);
             if (!game.noCrypto || !patch.noCrypto)
                 throw new Problem(t("El juego o su actualización están cifrados: tienen que ser copias descifradas, las tuyas.",
-                                    "The game or its update is encrypted: they have to be decrypted copies of your own."));
+                                    LauncherLocale.text("The game or its update is encrypted: they have to be decrypted copies of your own.")));
             long gid = game.programId, uid = patch.programId;
             if ((gid >>> 32) != 0x00040000L || !GameProfile.accepts(gid))
                 throw new Problem(t("Este iniciador solo acepta archivos de " + GameProfile.NAME + ".",
-                                    "This launcher only accepts " + GameProfile.NAME + " game files."));
+                                    LauncherLocale.text("This launcher only accepts ") + GameProfile.NAME + LauncherLocale.text(" game files.")));
             if ((uid >>> 32) != 0x0004000EL)
                 throw new Problem(t("El segundo archivo no es una actualización: tiene que ser el .cia de la actualización de este juego.",
-                                    "The second file is not an update: it has to be this game's update .cia."));
+                                    LauncherLocale.text("The second file is not an update: it has to be this game's update .cia.")));
             if ((uid & 0xFFFFFFFFL) != (gid & 0xFFFFFFFFL))
                 throw new Problem(t("La actualización no es de este juego: tienen que ser de la misma región.",
-                                    "The update is not this game's: they have to be of the same region."));
-            if (patch.exheaderSize == 0) throw new Problem(t("La actualización no tiene exheader.", "The update has no exheader."));
+                                    LauncherLocale.text("The update is not this game's: they have to be of the same region.")));
+            if (patch.exheaderSize == 0) throw new Problem(t("La actualización no tiene exheader.", LauncherLocale.text("The update has no exheader.")));
             byte[] exheader = read(u, patch.base + 0x200, 0x800);
             long codeId = le64(exheader, 0x200);
             if (!GameProfile.accepts(codeId) || (codeId & 0xFFFFFFFFL) != (gid & 0xFFFFFFFFL))
                 throw new Problem(t("El exheader de la actualización no corresponde al juego de este iniciador.",
-                                    "The update exheader does not belong to this launcher's game."));
+                                    LauncherLocale.text("The update exheader does not belong to this launcher's game.")));
             byte[] code = exefsFile(u, patch, ".code");
-            if (code == null) throw new Problem(t("La actualización no tiene código.", "The update has no code."));
+            if (code == null) throw new Problem(t("La actualización no tiene código.", LauncherLocale.text("The update has no code.")));
             if ((exheader[0x0D] & 1) != 0) {
                 try {
                     code = blz(code);
                 } catch (IOException e) {
-                    throw new Problem(t("El código de la actualización está dañado.", "The update's code is damaged."));
+                    throw new Problem(t("El código de la actualización está dañado.", LauncherLocale.text("The update's code is damaged.")));
                 }
             }
             byte[] icon = exefsFile(u, patch, "icon");
@@ -298,7 +298,7 @@ final class Dump {
                     + "input base  : %s, %d bytes\ninput update: %s, %d bytes\n", gid, uid, patch.ciaVersion,
                     base.getAbsolutePath(), base.length(), update.getAbsolutePath(), update.length()).getBytes(StandardCharsets.UTF_8));
         } catch (IOException e) {
-            throw new Problem(t("No se pudieron leer los archivos del juego: ", "The game's files could not be read: ") + e.getMessage());
+            throw new Problem(t("No se pudieron leer los archivos del juego: ", LauncherLocale.text("The game's files could not be read: ")) + e.getMessage());
         }
     }
 

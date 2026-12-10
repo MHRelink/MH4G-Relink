@@ -365,7 +365,7 @@ bool Runtime::CheckLibraryBuild(const CodeLibrary& library, const std::string& p
             return false;
         }
     }
-    if (library.ExtSize() != 0) {
+    if (library.ExtSize() != 0 && !library.SupportsRuntimeMods()) {
         const u32 base = library.ExtBase(), size = library.ExtSize();
         const bool mapped = memory_->IsMapped(base, size);
         const u32 crc = mapped ? Crc32(memory_->Base() + base, size) : 0;
@@ -479,8 +479,24 @@ int Runtime::Run(const Options& options) {
                 pages = {text.data(), segment.size};
             }
         }
-        if (!library->MatchesWithin(text, pages, image.text_base, &error)) {
+        const bool runtime_mods = library->SupportsRuntimeMods() && is_folder && library->BaseTextSize() != 0;
+        if (runtime_mods &&
+            (loader_->BaseTextBase() != library->BaseTextBase() ||
+             loader_->BaseTextSize() != library->BaseTextSize() ||
+             loader_->BaseTextCrc32() != library->BaseTextCrc32() ||
+             image.text_base != library->TextBase() || image.text_size != library->BaseTextSize() ||
+             (library->TitleId() != 0 &&
+              (image.program_id & ~0xE00000000ull) != (library->TitleId() & ~0xE00000000ull)))) {
+            MH4N_LOG(Error, kLog, "the code library {} does not match the game's base version or segment layout", *path);
+            return 2;
+        }
+        if (!runtime_mods && !library->MatchesWithin(text, pages, image.text_base, &error)) {
             MH4N_LOG(Error, kLog, "the code library {} does not match {}: {}", *path, program_path_, error);
+            return 2;
+        }
+        if (library->SupportsRuntimeMods() &&
+            !library->PrepareCodePages(*memory_, &error, Registry<BootStep>::Instance().Find("cpu.interp") != nullptr)) {
+            MH4N_LOG(Error, kLog, "cannot prepare runtime code mods: {}", error);
             return 2;
         }
         if (!CheckLibraryBuild(*library, *path)) {

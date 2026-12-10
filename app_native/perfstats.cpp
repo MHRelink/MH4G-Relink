@@ -32,6 +32,7 @@
 #include "imgui.h"
 
 #include "perfstats.h"
+#include "settings_locale.h"
 #ifdef _WIN32
 #include "pc_stats.h"
 // (the PC's level: 0 or 1 the GPU's temperature on the line, 2 the GPU's and the CPU's lines too; settings_pc.inc)
@@ -43,10 +44,10 @@ void perfstats_set_pc_level(int level) { g_pc_level = level; }
 static std::atomic<bool> g_show_stats{false};
 static std::atomic<float> g_stats_fps_cap{30.0f};
 static std::atomic<int> g_stats_language{0};
-extern "C" void perfstats_set(bool visible, float fps_cap, bool spanish) {
+extern "C" void perfstats_set(bool visible, float fps_cap, int language) {
     g_show_stats = visible;
     g_stats_fps_cap = fps_cap;
-    g_stats_language = spanish ? 1 : 0;
+    g_stats_language = language >= 0 && language <= 2 ? language : 0;
 }
 static bool config_live_show_stats() { return g_show_stats.load(); }
 static float config_live_fps() { return g_stats_fps_cap.load(); }
@@ -202,7 +203,9 @@ extern "C" void perfstats_draw(float w, float h) {
     if (fps < 0) return;  // (nothing measured yet)
 
     // the line: "60 FPS · 16.6 ms · max 24.1 · 38.5 °C (moderate)", the status only when there is one
-    bool es = config_language() == 1;
+    const int language = config_language();
+    bool es = language == 1;
+    auto say = [language](const char* en, const char* es) { return settings_message(language, en, es); };
     char f[16], ms[16], mx[16];
     snprintf(f, sizeof f, "%.0f", fps);
     decimal(ms, sizeof ms, avg_ms, es);
@@ -225,13 +228,13 @@ extern "C" void perfstats_draw(float w, float h) {
         std::snprintf(sh, sizeof sh, "%.0f", shown);
         add(" (", DIM);
         add(sh, INK);
-        add(es ? " mostrados)" : " shown)", GOLD);
+        add(say(" shown)", " mostrados)"), GOLD);
     }
     add(SEP, DIM);
     add(avg_ms > 0 ? ms : "--", INK);
     add(" ms", GOLD);
     add(SEP, DIM);
-    add(es ? "m\xC3\xA1x " : "max ", GOLD);
+    add(say("max ", "m\xC3\xA1x "), GOLD);
     add(mx, INK);
 #ifdef _WIN32
     char gt[16];
@@ -258,7 +261,7 @@ extern "C" void perfstats_draw(float w, float h) {
     }
     if (st >= 1 && st <= 6) {
         if (t != INT_MIN) add(" (", GOLD); else add(SEP, DIM);
-        add(es ? STATUS_ES[st] : STATUS_EN[st], st >= 2 ? BAD : GOLD);
+        add(es ? STATUS_ES[st] : settings_text(language, STATUS_EN[st]), st >= 2 ? BAD : GOLD);
         if (t != INT_MIN) add(")", GOLD);
     }
 #endif
@@ -300,18 +303,18 @@ extern "C" void perfstats_draw(float w, float h) {
             if (n < size) snprintf(line + n, size - n, "%s", text);
         };
         char t[64], a[16], b2[16];
-        if (std::isfinite(pc.gpu_use)) snprintf(t, sizeof t, es ? "uso %.0f %%" : "%.0f %% use", pc.gpu_use), put(l1, sizeof l1, t);
+        if (std::isfinite(pc.gpu_use)) snprintf(t, sizeof t, say("%.0f %% use", "uso %.0f %%"), pc.gpu_use), put(l1, sizeof l1, t);
         if (std::isfinite(pc.gpu_ghz)) decimal(a, sizeof a, pc.gpu_ghz, es), snprintf(t, sizeof t, "%s GHz", a), put(l1, sizeof l1, t);
         if (std::isfinite(pc.vram_gb)) {
             decimal(a, sizeof a, pc.vram_gb, es), decimal(b2, sizeof b2, pc.vram_budget_gb, es);
-            snprintf(t, sizeof t, es ? "VRAM %s de %s GB" : "VRAM %s of %s GB", a, b2), put(l1, sizeof l1, t);
+            snprintf(t, sizeof t, say("VRAM %s of %s GB", "VRAM %s de %s GB"), a, b2), put(l1, sizeof l1, t);
         }
-        if (std::isfinite(pc.cpu_use)) decimal(a, sizeof a, pc.cpu_use, es), snprintf(t, sizeof t, es ? "uso %s %%" : "%s %% use", a), put(l2, sizeof l2, t);
+        if (std::isfinite(pc.cpu_use)) decimal(a, sizeof a, pc.cpu_use, es), snprintf(t, sizeof t, say("%s %% use", "uso %s %%"), a), put(l2, sizeof l2, t);
         if (std::isfinite(pc.cpu_ghz)) decimal(a, sizeof a, pc.cpu_ghz, es), snprintf(t, sizeof t, "%s GHz", a), put(l2, sizeof l2, t);
         if (std::isfinite(pc.ram_gb)) decimal(a, sizeof a, pc.ram_gb, es), snprintf(t, sizeof t, "RAM %s GB", a), put(l2, sizeof l2, t);
         if (std::isfinite(pc.game_ms)) {
             decimal(a, sizeof a, pc.game_ms, es);
-            snprintf(t, sizeof t, es ? "juego %s ms" : "game %s ms", a), put(l2, sizeof l2, t);
+            snprintf(t, sizeof t, say("game %s ms", "juego %s ms"), a), put(l2, sizeof l2, t);
         }
         const char *names[2] = {"GPU  ", "CPU  "};
         const char *texts[2] = {*l1 ? l1 : "--", *l2 ? l2 : "--"};

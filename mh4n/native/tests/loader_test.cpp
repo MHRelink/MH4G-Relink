@@ -309,6 +309,40 @@ TEST_CASE("a game folder: the process image and the segment map") {
     CHECK(loader->TextCrc32(*memory) == Crc32(code.data(), 0x2F00));
     CHECK(image.text_base == 0x00100000);
     CHECK(image.text_size == 0x2F00);
+    CHECK(loader->BaseTextBase() == p.text_addr);
+    CHECK(loader->BaseTextSize() == p.text_size);
+    CHECK(loader->BaseTextCrc32() == Crc32(code.data(), p.text_size));
+}
+
+TEST_CASE("a code patch changes mapped text while preserving the original game's text identity") {
+    const ExhParams p;
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "mh4n_loader_mod_base_identity";
+    fs::remove_all(dir);
+    fs::create_directories(dir / "game");
+    fs::create_directories(dir / "load/mods/tweak/exefs");
+    const auto exheader = MakeExheader(p);
+    const auto code = MakeCode(p);
+    const auto write = [](const fs::path& path, const std::vector<u8>& data) {
+        std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(data.data()),
+                                                    static_cast<std::streamsize>(data.size()));
+    };
+    write(dir / "game/exheader.bin", exheader);
+    write(dir / "game/code.bin", code);
+    write(dir / "load/mods/tweak/exefs/code.ips", {'P', 'A', 'T', 'C', 'H', 0, 0, 0, 0, 1, 0xAA, 'E', 'O', 'F'});
+    std::string error;
+    auto loader = Loader::OpenGameFolder((dir / "game").string(), (dir / "load").string() + "/", &error);
+    fs::remove_all(dir);
+    REQUIRE_MESSAGE(loader, error);
+    CHECK(loader->BaseTextBase() == p.text_addr);
+    CHECK(loader->BaseTextSize() == p.text_size);
+    CHECK(loader->BaseTextCrc32() == Crc32(code.data(), p.text_size));
+    auto memory = NewMemory();
+    FcramRegions regions(loader->Image().memory_mode);
+    REQUIRE_MESSAGE(loader->Map(*memory, regions, &error), error);
+    CHECK(memory->Read<u8>(p.text_addr) == 0xAA);
+    CHECK(loader->TextCrc32(*memory) != loader->BaseTextCrc32());
+    CHECK(loader->BaseTextCrc32() == Crc32(code.data(), p.text_size));
 }
 
 TEST_CASE("a game folder: the memory mode follows the system mode") {

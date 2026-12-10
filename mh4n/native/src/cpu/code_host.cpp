@@ -259,6 +259,18 @@ void CodeHostCallbacks::Call(RCtx* ctx, u32 target) {
     thread.host_.Call(thread, target);
 }
 
+void CodeHostCallbacks::Resume(RCtx* ctx, u32 pc, u32 return_pc, u32 return_sp, u32 flags,
+                               const u32* local_targets, u32 local_count,
+                               const RCodeLink* link_calls, u32 link_count) {
+    GuestThread& thread = ThreadOf(ctx);
+    if (!thread.host_.patched_) {
+        thread.Fail(fmt::format("modified instruction at {:08X}: the instruction interpreter is unavailable", pc));
+    }
+    thread.EnterHost();
+    thread.host_.patched_(*ctx, pc, return_pc, return_sp, flags, local_targets, local_count, link_calls, link_count);
+    thread.LeaveHost();
+}
+
 void CodeHostCallbacks::Svc(RCtx* ctx, u32 imm, u32 next_pc) {
     GuestThread& thread = ThreadOf(ctx);
     if (!thread.host_.svc_) {

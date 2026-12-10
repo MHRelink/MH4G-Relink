@@ -165,7 +165,7 @@ bool ARM_Recomp::LoadCode(const std::string& path, std::string& error) {
     // preempt_flag is only read by RC_NATIVE builds, which are refused above.
     static const RHost host{RC_HOST_VERSION, sizeof(RCtx), rc_call, rc_svc, rc_trap,
                             rc_bad_return, rc_budget, rc_slow_read, rc_slow_write,
-                            /*preempt_flag=*/nullptr};
+                            /*preempt_flag=*/nullptr, /*resume=*/nullptr};
     RCodeInfo info{};
     if (!init(&host, &info)) {
         error = fmt::format("{} was built against a different runtime (recomp.h)", path);

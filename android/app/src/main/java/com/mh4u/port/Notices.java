@@ -172,12 +172,12 @@ final class Notices {
         SharedPreferences p = prefs(a);
         if (!official(a) && !mine.equals(p.getString("unofficial_seen", null))) {
             p.edit().putString("unofficial_seen", mine).apply();
-            Look.notice(a, es ? "ESTA NO ES LA VERSIÓN OFICIAL" : "THIS IS NOT THE OFFICIAL VERSION",
+            Look.notice(a, es ? "ESTA NO ES LA VERSIÓN OFICIAL" : LauncherLocale.text("THIS IS NOT THE OFFICIAL VERSION"),
                     es ? "Esta copia no está firmada por khorne-hub, así que no es la versión oficial: alguien la cambió o la "
                          + "volvió a firmar. Las versiones oficiales están solo en github.com/khorne-hub/" + REPO + "."
-                       : "This copy isn't signed by khorne-hub, so it isn't the official version: someone changed it or signed "
-                         + "it again. The official versions are only at github.com/khorne-hub/" + REPO + ".",
-                    new Look.Choice(es ? "Continuar" : "Continue", true, () -> updateThen(a, then)));
+                       : LauncherLocale.text("This copy isn't signed by khorne-hub, so it isn't the official version: someone changed it or signed "
+                         + "it again. The official versions are only at github.com/khorne-hub/") + REPO + ".",
+                    new Look.Choice(es ? "Continuar" : LauncherLocale.text("Continue"), true, () -> updateThen(a, then)));
             return;
         }
         updateThen(a, then);
@@ -197,16 +197,16 @@ final class Notices {
         // (a copy signed by someone else: Android won't install the official one over it, and uninstalling it deletes the
         // save in Android/data, so the save is exported first)
         boolean over = official(a);
-        Look.notice(a, es ? "HAY UNA VERSIÓN NUEVA" : "A NEW VERSION IS OUT",
+        Look.notice(a, es ? "HAY UNA VERSIÓN NUEVA" : LauncherLocale.text("A NEW VERSION IS OUT"),
                 es ? "La versión " + v + " ya está disponible (tienes la " + mine + "). "
                      + (over ? "Se instala encima de esta: tu partida y tus ajustes se quedan como están."
                              : "Esta copia no es la oficial, así que la oficial no se instala encima. Primero exporta tu partida "
                                + "(Opciones, Sistema, Tu partida, Exportar partida); después desinstala esta copia, instala la oficial e importa tu partida.")
-                   : "Version " + v + " is out (you have " + mine + "). "
-                     + (over ? "It installs over this one: your save and your settings stay as they are."
-                             : "This copy isn't the official one, so the official one won't install over it. First export your "
-                               + "save (Settings, System, Your game, Export save); then uninstall this copy, install the official one and import your save."),
-                new Look.Choice(es ? "Ver" : "View", true, () -> {
+                   : LauncherLocale.text("Version ") + v + LauncherLocale.text(" is out (you have ") + mine + "). "
+                     + (over ? LauncherLocale.text("It installs over this one: your save and your settings stay as they are.")
+                             : LauncherLocale.text("This copy isn't the official one, so the official one won't install over it. First export your "
+                               + "save (Settings, System, Your game, Export save); then uninstall this copy, install the official one and import your save.")),
+                new Look.Choice(es ? "Ver" : LauncherLocale.text("View"), true, () -> {
                     try {
                         a.startActivity(new Intent(Intent.ACTION_VIEW,
                                 Uri.parse("https://github.com/khorne-hub/" + REPO + "/releases/latest")));
@@ -215,6 +215,6 @@ final class Notices {
                         then.run();
                     }
                 }),
-                new Look.Choice(es ? "Más tarde" : "Later", false, then));
+                new Look.Choice(es ? "Más tarde" : LauncherLocale.text("Later"), false, then));
     }
 }

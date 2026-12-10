@@ -1022,12 +1022,14 @@ def leaf_c(lines: list[str], form: Form, indent: str) -> list[str]:
         out.append(f"{indent}ctx->r[15] = {nxt};")
     elif kind in (RET, IJUMP):
         out.append(f"{indent}ctx->r[15] = {get['P']};")
+        out.append(f"{indent}return {10 if kind == RET else 2}u; /* executed an indirect return/jump */")
     elif kind == ICALL:
         out.append(f"{indent}u32 ih_t = {get['P']}; ctx->r[14] = (u32)({get['L']}); ctx->r[15] = ih_t;")
+        out.append(f"{indent}return 4u; /* executed a call */")
     elif kind in (B, BL):
         bit = " | 1u" if get["M"] == "thumb" else ""
         pre = f"ctx->r[14] = (u32)({get['L']}); " if kind == BL else ""
-        go = f"{pre}ctx->r[15] = (u32)({get['T']}){bit};"
+        go = f"{pre}ctx->r[15] = (u32)({get['T']}){bit}; return {4 if kind == BL else 16}u;"
         if "C" in get:
             out.append(f"{indent}ctx->r[15] = {nxt}; if (ih_cond(ctx, (u32)({get['C']}))) {{ {go} }}")
         else:
@@ -1035,7 +1037,7 @@ def leaf_c(lines: list[str], form: Form, indent: str) -> list[str]:
     elif kind == SVC:
         out.append(f"{indent}rc_svc(ctx, (u32)({get['S']}), {nxt}); ctx->r[15] = {nxt};")
     elif kind == "trap":
-        out.append(f"{indent}rc_trap(ctx, ih_pc, {get['I']}); return;")
+        out.append(f"{indent}rc_trap(ctx, ih_pc, {get['I']}); return 0;")
     else:
         raise GenError(f"no C for kind {kind}")
     out.append("}")
@@ -1139,12 +1141,13 @@ def emit_form(form: Form, tree, gen: FormGen) -> list[str]:
     out = tables_c(gen)
     off = 8 if form.mode == "arm" else 4
     out.append(f"#undef RR\n#define RR(n) ((n) == 15u ? ih_pc + {off}u : ctx->r[(n)])")
-    out.append(f"void ih_{form.name}(RCtx *ctx, u32 insn) {{")
+    out.append(f"static u32 ih_{form.name}_step(RCtx *ctx, u32 insn) {{")
     out.append("    const u32 ih_pc = ctx->r[15]; (void)insn;")
     if form.mode == "arm" and not form.uncond:
-        out.append("    if (!ih_cond(ctx, insn >> 28)) { ctx->r[15] = ih_pc + 4; return; }")
+        out.append("    if (!ih_cond(ctx, insn >> 28)) { ctx->r[15] = ih_pc + 4; return 0; }")
     out += emit_node(tree, form, "  ")
-    out.append("}")
+    out += ["    return 0;", "}",
+            f"void ih_{form.name}(RCtx *ctx, u32 insn) {{ (void)ih_{form.name}_step(ctx, insn); }}"]
     return out
 
 
@@ -1652,16 +1655,18 @@ def _table(name: str, ctype: str, values: list[str], per_line: int = 16) -> list
 
 def dispatch_c(forms: list[Form], routes: list[Route], disp: dict[str, Dispatch]) -> list[str]:
     out = ["/* ---- the dispatcher: a table over a few opcode bits, then a cascade where routes overlap ---- */",
-           "typedef void (*ih_fn)(RCtx *ctx, u32 insn);",
+           "typedef u32 (*ih_fn)(RCtx *ctx, u32 insn);",
            "/* an ARM word no form takes: the recompiler's trap, which a failed condition skips */",
-           "static void ih_trap_unsupported(RCtx *ctx, u32 insn) {",
+           "static u32 ih_trap_unsupported(RCtx *ctx, u32 insn) {",
            "    const u32 pc = ctx->r[15];",
-           "    if ((insn >> 28) != 0xF && !ih_cond(ctx, insn >> 28)) { ctx->r[15] = pc + 4; return; }",
-           "    rc_trap(ctx, pc, 2);",
+           "    if ((insn >> 28) != 0xF && !ih_cond(ctx, insn >> 28)) { ctx->r[15] = pc + 4; return 0; }",
+           "    rc_trap(ctx, pc, 2); return 0;",
            "}",
-           "static void ih_trap_unsupported_thumb(RCtx *ctx, u32 insn) { (void)insn; rc_trap(ctx, ctx->r[15], 2); }",
-           "const ih_fn ih_routes[] = {", "    ih_trap_unsupported,"]
-    out += [f"    ih_{r.form.name}," for r in routes]
+           "static u32 ih_trap_unsupported_thumb(RCtx *ctx, u32 insn) { (void)insn; rc_trap(ctx, ctx->r[15], 2); return 0; }"]
+    out += [f"static u32 ih_{name}_step(RCtx *ctx, u32 insn) {{ ih_{name}(ctx, insn); return 0; }}"
+            for name in HAND_WRITTEN if any(r.form.name == name for r in routes)]
+    out += ["const ih_fn ih_routes[] = {", "    ih_trap_unsupported,"]
+    out += [f"    ih_{r.form.name}_step," for r in routes]
     out += ["    ih_trap_unsupported_thumb,", "};", f"const u32 ih_route_count = {len(routes) + 2};",
             "const char *const ih_route_names[] = {", '    "unsupported",']
     out += [f'    "{r.form.name}",' for r in routes]
@@ -1709,11 +1714,11 @@ u32 ih_step(RCtx *ctx) {
         u32 word = rd16(ctx, pc);
         if ((word >> 11) == 0x1E) word |= rd16(ctx, pc + 2) << 16;      /* BL / BLX prefix + suffix */
         flags = ih_unpredictable_thumb(word);
-        ih_exec_thumb(ctx, word);
+        flags |= ih_routes[ih_classify_thumb(word)](ctx, word);
     } else {
         const u32 insn = rd32(ctx, pc);
         flags = ih_unpredictable_arm(insn);
-        ih_exec_arm(ctx, insn);
+        flags |= ih_routes[ih_classify_arm(insn)](ctx, insn);
     }
     return flags;
 }

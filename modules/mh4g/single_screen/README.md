@@ -4,7 +4,9 @@
 
 原 ZIP 文件夹虽然叫 `chinese-4g-single-screen`，其中 IPS 的实际指令、常量池和注入位置对应美版 1.3。把它直接套进日版会得到手机日志中的 CRC `E4D8E56B`；日版原始 `.text` CRC 是 `ABC3B6DB`。此生成器逐项核验对应函数、原始指令、布局资源名和 JP 专用字段后生成日版补丁，生成后 `.text` CRC 是 `88AEC4EC`。
 
-在仓库根目录执行，所有缓存和临时目录放在 D 盘：
+MH4G-Relink 1.6 的 PC 和安卓均在游戏启动时应用已启用的代码 MOD。先将对应平台的兼容日版基础代码库及其 `.id` 升级一次；之后在 MOD 管理中启用本模块及配套 HUD 资源、保存并重新启动游戏即可生效，更换或停用 MOD 无需重新生成代码库。使用内置单屏时，应停用旧单屏代码 MOD 及修改旧单屏几何的 HUD 资源。
+
+以下是开发者生成日版 MOD 的命令；已有生成好的 MOD 时可直接导入。在仓库根目录执行，所有缓存和临时目录放在 D 盘：
 
 ```powershell
 $env:PYTHONPYCACHEPREFIX = 'D:/Caches/Codex/python'
@@ -29,7 +31,7 @@ python modules/mh4g/single_screen/test_patch.py
 - `exheader.bin`：仅用于这个 MOD 的段信息。把原 BSS 保持为零填充数据，再保留 `010FD000..010FDE00` 的独立暂存区。
 - `verification.json`：原始输入、输出 SHA256、六个日版 hook、字段变化、重定位和内存范围的核验记录。
 
-编译与这个代码 MOD 对应的安卓独立代码库：
+以下是可选的开发者验证流程：编译已包含本 MOD 的安卓独立代码库，用于核验生成结果。1.6 用户启用 MOD 不需要执行此步骤；此流程也保留了 1.6 之前按 MOD 构建代码库的用法。
 
 ```powershell
 python mh4n/tools/build_game.py `
@@ -46,7 +48,7 @@ python modules/mh4g/single_screen/verify_build.py `
   --library build/mh4g-single-screen/recomp/android/libmh4g_code_native.so
 ```
 
-结果在 `build/mh4g-single-screen/recomp/android/libmh4g_code_native.so` 和同目录 `.id`。PC 版用 `--pc` 替换 `--android --native`，另选 Windows 目标编译器和独立输出目录。这个 SO/DLL 只能与相同单屏代码 MOD 一起使用；停用或删除代码 MOD 后应使用日版基础代码库。美版代码库和资源使用自己的独立目录。
+结果在 `build/mh4g-single-screen/recomp/android/libmh4g_code_native.so` 和同目录 `.id`。PC 版用 `--pc` 替换 `--android --native`，另选 Windows 目标编译器和独立输出目录。1.6 之前的严格代码 CRC 校验要求这个 SO/DLL 与相同单屏代码 MOD 一起使用，停用或删除 MOD 后改用日版基础代码库；1.6 的兼容基础代码库按上述启动加载流程处理 MOD。美版代码库和资源使用自己的独立目录。
 
 代码移植核验了 7 个完整区域对应函数、6 处原始 hook、501 条可达 ARM 指令和 131 处跳转/PC 引用，三条自定义字段读取从 `0x245` 改为日版 `0x249`。日本版多出来的 `ui820`、`ui821` 会影响布局开关数组，因此开关按资源名匹配，不能固定偏移。新增例程只写入 JP 已验证为零的 rodata 尾部 `00E9F250..00E9FE38`。
 

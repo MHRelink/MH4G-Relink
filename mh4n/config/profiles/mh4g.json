@@ -32,6 +32,7 @@
       "port_profile": "mh4g_basic",
       "native_hooks": [
         "sMain::updateFrameTiming",
+        "sMhMain::frame",
         "nLayout::objectConstants"
       ],
       "region": "JPN"

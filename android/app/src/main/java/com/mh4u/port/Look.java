@@ -18,8 +18,6 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import java.util.Locale;
-
 /**
  * The app's screens in the game's style (the colours and shapes of GameFolderActivity, SaveImportActivity and the rest):
  * wine-dark plates with a bronze edge, gold titles, cream text. notice() is the game-styled notice the new screens use
@@ -33,7 +31,7 @@ final class Look {
 
     private Look() {}
 
-    static boolean es() { return "es".equals(Locale.getDefault().getLanguage()); }
+    static boolean es() { return LauncherLocale.es(); }
 
     static int dp(Context c, int v) {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, c.getResources().getDisplayMetrics());

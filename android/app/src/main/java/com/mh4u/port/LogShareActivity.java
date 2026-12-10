@@ -89,8 +89,9 @@ public class LogShareActivity extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        LauncherLocale.refresh(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        es = "es".equals(Locale.getDefault().getLanguage());
+        es = Look.es();
         boolean crash = getIntent().getBooleanExtra(EXTRA_CRASH, false);
         if (crash && saved == null) {  // (once: not again when the screen turns)
             systemLines = new Thread(this::addSystemLines, "mh4u-system-log");
@@ -101,8 +102,8 @@ public class LogShareActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(24), dp(16), dp(24), dp(18));
         box.setBackground(plate(WINE));
-        box.addView(text(crash ? (es ? "El juego se cerró por un error" : "The game stopped because of an error")
-                               : (es ? "Compartir registro" : "Share log"), 19, GOLD, true));
+        box.addView(text(crash ? (es ? "El juego se cerró por un error" : LauncherLocale.text("The game stopped because of an error"))
+                               : (es ? "Compartir registro" : LauncherLocale.text("Share log")), 19, GOLD, true));
         LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
                                                                       LinearLayout.LayoutParams.WRAP_CONTENT);
         gap.setMargins(0, dp(12), 0, 0);
@@ -111,14 +112,14 @@ public class LogShareActivity extends Activity {
                               + "la app, y las últimas sesiones. Puedes enviarlo a quien te esté ayudando: se abre la lista "
                               + "de apps y tú eliges a dónde va. No lleva tu partida, cuentas, correo ni ubicación, pero "
                               + "puede incluir la dirección de tu red local si jugaste en LAN."
-                            : "The log says what happened and on which phone: its model and system, the memory, the "
+                            : LauncherLocale.text("The log says what happened and on which phone: its model and system, the memory, the "
                               + "battery and the heat, the network's kind (Wi-Fi or mobile data, never its name), the app's "
                               + "settings and mods, and the last sessions. You can send it to whoever is helping you: the "
                               + "list of apps opens and you choose where it goes. Your save, accounts, e-mail and location "
-                              + "are not in it, but it can hold your local network address if you played over LAN.",
+                              + "are not in it, but it can hold your local network address if you played over LAN."),
                          15, CREAM, false), gap);
 
-        // the code library refused the game's code: a code mod turned on or off since the library was made
+        // Older libraries lack the metadata needed to apply changed code mods at startup.
         boolean library = crash && logSays("does not match");
         // a code mod the port can't load at all: one made for the emulators that makes the game's program bigger (as
         // Heavenfall's does: "code.bin is ... bytes but the exheader's segments take ...", 4u-native #20), or one whose
@@ -137,53 +138,47 @@ public class LogShareActivity extends Activity {
                     ? (es ? "La librería de código se hizo con otra versión de la herramienta (o la hizo otra persona). Vuelve a "
                             + "crearla con esta versión (Crear el código del juego, abajo, en este teléfono; o la herramienta de "
                             + "esta versión en una PC, con el .so y el .id juntos), y no uses una librería ajena."
-                          : "The code library was made with another version of the tool (or by someone else). Build it again "
+                          : LauncherLocale.text("The code library was made with another version of the tool (or by someone else). Build it again "
                             + "with this version (Build the game code, below, on this phone; or this version's tool on a PC, "
-                            + "with the .so and the .id together), and don't use a library someone else made.")
+                            + "with the .so and the .id together), and don't use a library someone else made."))
                     : (es ? "La librería de código y el .id que tiene al lado son de armados distintos. Copia juntos los dos "
                             + "archivos de un mismo armado, hechos con la herramienta de esta versión."
-                          : "The code library and the .id beside it come from different builds. Copy both files of the same "
-                            + "build together, made with this version's tool."), 15, GOLD, false), gap);
+                          : LauncherLocale.text("The code library and the .id beside it come from different builds. Copy both files of the same "
+                            + "build together, made with this version's tool.")), 15, GOLD, false), gap);
         } else if (modBuild) {
-            box.addView(text(es ? "La librería de código se hizo con otro armado del mod de código que agranda el programa (como "
-                                  + "Heavenfall): cambiaste el mod o sus opciones. Vuelve a hacer la librería con los mods que "
-                                  + "están activados, o vuelve a los mods del último inicio que funcionó."
-                                : "The code library was made with another build of the code mod that makes the program bigger "
-                                  + "(as Heavenfall does): the mod or its options changed. Make the library again with the mods "
-                                  + "that are on, or go back to the mods of the last start that worked.", 15, GOLD, false), gap);
+            box.addView(text(es ? "Esta librería anterior no puede cargar el programa ampliado del mod. Crea una vez la librería base "
+                                  + "con la herramienta de esta versión. Después, los mods de código se aplican al iniciar el juego."
+                                : LauncherLocale.text("This older library cannot load the mod's expanded program. Build the base library once with "
+                                  + "this version's tool. Code mods then apply when the game starts."), 15, GOLD, false), gap);
         } else if (library) {
-            box.addView(text(es ? "La librería de código no coincide con el código del juego y los mods de código que están "
-                                  + "activados (los que traen una carpeta exefs). Vuelve a crear la librería con esos mods "
-                                  + "(Crear el código del juego, abajo: se hace en este teléfono y tarda un rato), o vuelve a los "
-                                  + "mods del último inicio que funcionó."
-                                : "The code library doesn't match the game's code with the code mods that are on (the ones "
-                                  + "with an exefs folder). Build the library again with those mods (Build the game code, below: "
-                                  + "it is made on this phone and takes a while), or go back to the mods of the last start that "
-                                  + "worked.", 15, GOLD, false), gap);
+            box.addView(text(es ? "La librería no coincide con tu juego o es anterior al soporte de mods al iniciar. Usa la librería "
+                                  + "base de esta versión para tu juego. Cambiar los mods de código no requiere volver a crearla."
+                                : LauncherLocale.text("The library does not match your game or predates code mods at startup. Use this version's base "
+                                  + "library for your game. Changing code mods does not require rebuilding it."), 15, GOLD, false), gap);
         } else if (codeMod && logSays("exheader.bin:")) {
             // (a mod's exheader.bin the loader refused: another game's or region's, or not the build of its code.bin)
             box.addView(text(es ? "Un mod de código trae un exheader.bin que no va con el juego o con su propio code.bin (otro "
                                   + "juego o región, o archivos de dos armados del mod). Vuelve a armar el mod con tu juego, vuelve "
                                   + "a los mods del último inicio que funcionó, o apaga los mods de código."
-                                : "A code mod brings an exheader.bin that doesn't go with the game or with its own code.bin "
+                                : LauncherLocale.text("A code mod brings an exheader.bin that doesn't go with the game or with its own code.bin "
                                   + "(another game or region, or files of two builds of the mod). Build the mod again from your "
-                                  + "game, go back to the mods of the last start that worked, or turn the code mods off.",
+                                  + "game, go back to the mods of the last start that worked, or turn the code mods off."),
                     15, GOLD, false), gap);
         } else if (codeMod) {
             box.addView(text(es ? "Un mod de código cambió el programa del juego de una forma que este port no puede cargar: "
                                   + "está hecho para los emuladores. Vuelve a los mods del último inicio que funcionó, o apaga "
                                   + "los mods de código."
-                                : "A code mod changed the game's program in a way this port can't load: it is made for the "
-                                  + "emulators. Go back to the mods of the last start that worked, or turn the code mods off.",
+                                : LauncherLocale.text("A code mod changed the game's program in a way this port can't load: it is made for the "
+                                  + "emulators. Go back to the mods of the last start that worked, or turn the code mods off."),
                     15, GOLD, false), gap);
         }
         if (library) {
             if (appliedCode != null)
-                box.addView(text((es ? "Mod de código aplicado en este inicio: ": "Code mod applied this start: ")
+                box.addView(text((es ? "Mod de código aplicado en este inicio: ": LauncherLocale.text("Code mod applied this start: "))
                                  + appliedCode, 14, GOLD, false), gap);
             String mismatch = logLine("the program's code ");
             if (mismatch != null)
-                box.addView(text((es ? "Código del juego: " : "Game code: ") + mismatch, 13, CREAM, false), gap);
+                box.addView(text((es ? "Código del juego: " : LauncherLocale.text("Game code: ")) + mismatch, 13, CREAM, false), gap);
         }
 
         // (1.0.2, S12) a GPU driver of the player's own ran this session (gpu_driver.cpp's line): said, with the way back
@@ -191,8 +186,8 @@ public class LogShareActivity extends Activity {
         if (driver != null && driver.contains(": the player's, ")) {
             box.addView(text(es ? "Esta sesión usó un driver de GPU propio (" + driver.substring(driver.indexOf("driver ")) + "). Si "
                                   + "el juego se sigue cerrando, elige Sistema en Opciones › Gráficos y audio › Driver de GPU."
-                                : "This session ran a GPU driver of your own (" + driver.substring(driver.indexOf("driver ")) + "). If "
-                                  + "the game keeps closing, choose System in Settings › Graphics & Audio › GPU driver.",
+                                : LauncherLocale.text("This session ran a GPU driver of your own (") + driver.substring(driver.indexOf("driver ")) + LauncherLocale.text("). If "
+                                  + "the game keeps closing, choose System in Settings › Graphics & Audio › GPU driver."),
                     15, GOLD, false), gap);
         }
 
@@ -201,7 +196,7 @@ public class LogShareActivity extends Activity {
         LinearLayout.LayoutParams first = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46));
         first.setMargins(dp(8), dp(18), dp(8), 0);
         if ((library || codeMod) && new File(modsDir(), "load_order.ok").isFile()) {
-            Button back = button(es ? "Volver a los mods del último inicio" : "Back to the mods of the last start", true);
+            Button back = button(es ? "Volver a los mods del último inicio" : LauncherLocale.text("Back to the mods of the last start"), true);
             back.setOnClickListener(v -> {
                 if (restoreMods()) startGame();
                 else finish();
@@ -209,7 +204,7 @@ public class LogShareActivity extends Activity {
             box.addView(back, first);
         }
         if (codeMod || (library && appliedCode != null)) {
-            Button off = button(es ? "Apagar los mods de código y reintentar" : "Turn code mods off and retry", true);
+            Button off = button(es ? "Apagar los mods de código y reintentar" : LauncherLocale.text("Turn code mods off and retry"), true);
             off.setOnClickListener(v -> {
                 if (codeModsOff()) startGame();
                 else finish();
@@ -220,7 +215,7 @@ public class LogShareActivity extends Activity {
         }
         if (recompH || twoBuilds || library) {  // (the library to make again: the builder, on this phone, as Settings › System
                                                  // › Game code has it; the game can't start to open those)
-            Button build = button(es ? "Crear el código del juego" : "Build the game code", true);
+            Button build = button(es ? "Crear el código del juego" : LauncherLocale.text("Build the game code"), true);
             build.setOnClickListener(v -> {
                 waitSystemLines();
                 startActivity(new Intent(this, BuilderActivity.class).putExtra(BuilderActivity.EXTRA_FROM_ERROR, true));
@@ -233,13 +228,13 @@ public class LogShareActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER);
         row.setPadding(0, dp(library || codeMod ? 10 : 18), 0, 0);
-        Button share = button(es ? "Compartir registro" : "Share log", !(library || codeMod));
+        Button share = button(es ? "Compartir registro" : LauncherLocale.text("Share log"), !(library || codeMod));
         share.setOnClickListener(v -> share());
         shareButton = share;
         LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0, dp(46), 1);
         size.setMargins(dp(8), 0, dp(8), 0);
         row.addView(share, size);
-        Button close = button(es ? "Cerrar" : "Close", false);
+        Button close = button(es ? "Cerrar" : LauncherLocale.text("Close"), false);
         close.setOnClickListener(v -> finish());
         row.addView(close, new LinearLayout.LayoutParams(size));
         box.addView(row);
@@ -469,7 +464,7 @@ public class LogShareActivity extends Activity {
         sharing = true;
         final String label = shareButton.getText().toString();
         shareButton.setEnabled(false);
-        shareButton.setText(es ? "Preparando…" : "Preparing…");
+        shareButton.setText(es ? "Preparando…" : LauncherLocale.text("Preparing…"));
         final boolean crash = getIntent().getBooleanExtra(EXTRA_CRASH, false);
         new Thread(() -> {
             waitSystemLines();
@@ -492,11 +487,11 @@ public class LogShareActivity extends Activity {
                 Uri uri = LogProvider.uri(zip);
                 Intent send = new Intent(Intent.ACTION_SEND);
                 send.setType(zip ? "application/zip" : "text/plain");
-                send.putExtra(Intent.EXTRA_SUBJECT, GameProfile.NAME + " log");
+                send.putExtra(Intent.EXTRA_SUBJECT, GameProfile.NAME + LauncherLocale.text(" log", " registro"));
                 send.putExtra(Intent.EXTRA_STREAM, uri);
-                send.setClipData(ClipData.newRawUri(GameProfile.NAME + " log", uri));
+                send.setClipData(ClipData.newRawUri(GameProfile.NAME + LauncherLocale.text(" log", " registro"), uri));
                 send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                startActivity(Intent.createChooser(send, es ? "Compartir registro" : "Share log"));
+                startActivity(Intent.createChooser(send, es ? "Compartir registro" : LauncherLocale.text("Share log")));
             });
         }, "mh4u-share").start();
     }

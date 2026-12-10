@@ -61,9 +61,7 @@ inline bool IsItemObject(u32 hash) {
         return false;
     }
 }
-inline void Draw(RCtx* ctx, RFunc original) {
-    const u32 object = ctx->r[0], draw = ctx->r[1];
-    original(ctx);
+inline void Apply(RCtx* ctx, u32 object, u32 draw) {
     Configuration config;
     {
         auto& state = Get();
@@ -81,6 +79,11 @@ inline void Draw(RCtx* ctx, RFunc original) {
     auto& state = Get();
     const std::lock_guard<std::mutex> lock(state.mutex);
     state.drawn_at = std::chrono::steady_clock::now();
+}
+inline void Draw(RCtx* ctx, RFunc original) {
+    const u32 object = ctx->r[0], draw = ctx->r[1];
+    original(ctx);
+    Apply(ctx, object, draw);
 }
 }  // namespace Detail
 

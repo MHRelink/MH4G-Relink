@@ -8,6 +8,9 @@ struct RCtx;
 
 namespace Port::OneScreen {
 
+/// A new boot: discard pointers into the previous game's memory.
+void Reset(bool japanese = false);
+
 /// hooks.cpp's sMhMain::frame, before the game's frame. Returns a line for the log, or "". `wide`: the top screen is
 /// rendered wider than the console's 400 pixels (wide_render), so the menus placed on it are cut to those 400.
 std::string Frame(RCtx* ctx, bool on, bool wide = false);

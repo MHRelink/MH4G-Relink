@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import re
 import struct
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 from .arm import ArmTranslator
@@ -32,16 +33,52 @@ class Image:
         # data (tools/build_game.py finds them from the bytes the mod changes). Only code reached from an
         # entry point is decoded there, as in the text.
         self.extra_code = sorted(extra_code or [])
+        self._read_pages: set[int] | None = None
+        self._read_bytes: dict[int, int] | None = None
+
+    @contextmanager
+    def track_bytes(self):
+        previous = self._read_bytes
+        original: dict[int, int] = {}
+        self._read_bytes = original
+        try:
+            yield original
+        finally:
+            self._read_bytes = previous
+            if previous is not None:
+                previous.update(original)
+
+    @contextmanager
+    def track_reads(self):
+        previous = self._read_pages
+        pages: set[int] = set()
+        self._read_pages = pages
+        try:
+            yield pages
+        finally:
+            self._read_pages = previous
+            if previous is not None:
+                previous.update(pages)
+
+    def note_pages(self, pages):
+        if self._read_pages is not None:
+            self._read_pages.update(pages)
 
     def read32(self, a: int) -> int | None:
         off = a - self.base
         if 0 <= off <= len(self.code) - 4 and not a & 3:
+            self.note_pages((a >> 12,))
+            if self._read_bytes is not None:
+                self._read_bytes.update((a + i, self.code[off + i]) for i in range(4))
             return struct.unpack_from("<I", self.code, off)[0]
         return None
 
     def read16(self, a: int) -> int | None:
         off = a - self.base
         if 0 <= off <= len(self.code) - 2 and not a & 1:
+            self.note_pages((a >> 12,))
+            if self._read_bytes is not None:
+                self._read_bytes.update((a + i, self.code[off + i]) for i in range(2))
             return struct.unpack_from("<H", self.code, off)[0]
         return None
 
@@ -67,31 +104,46 @@ class Function:
     vector_insns: int = 0                                  # instructions run in short-vector mode
     mret: bool = False                                     # returns into its caller's continuations
     mret_calls: dict[int, list[int]] = field(default_factory=dict)  # BL -> continuation addresses
+    code_pages: set[int] = field(default_factory=set)        # instructions and data folded by analysis
+    code_bytes: dict[int, int] = field(default_factory=dict) # exact hook dependencies only
 
 
 class Analyzer:
-    def __init__(self, img: Image):
+    def __init__(self, img: Image, exact_entries: set[int] | None = None):
         self.img = img
+        self.exact_entries = exact_entries or set()
         self.arm = ArmTranslator(img.read32)
         self.thumb = ThumbTranslator(img.read16, img.read32)
         self._cache: dict[tuple[int, str, int], Insn] = {}
+        self._cache_pages: dict[tuple[int, str, int], set[int]] = {}
 
     def decode(self, addr: int, mode: str, vec: int = 0) -> Insn:
+        # Hooks need byte-level dependencies even when an earlier function warmed the decoder cache.
+        if self.img._read_bytes is not None:
+            return self._decode(addr, mode, vec)
         key = (addr, mode, vec)
         ins = self._cache.get(key)
         if ins is None:
-            if mode == "arm":
-                w = self.img.read32(addr)
-                if w is None or not self.img.in_text(addr):
-                    ins = Insn(addr, 4, 0, "arm", kind=TRAP, imm=2, trap_reason="outside text")
-                else:
-                    ins = self.arm.decode(addr, w, vec)
-            else:
-                if not self.img.in_text(addr):
-                    ins = Insn(addr, 2, 0, "thumb", kind=TRAP, imm=2, trap_reason="outside text")
-                else:
-                    ins = self.thumb.decode(addr)
+            with self.img.track_reads() as pages:
+                ins = self._decode(addr, mode, vec)
             self._cache[key] = ins
+            self._cache_pages[key] = pages
+        else:
+            self.img.note_pages(self._cache_pages[key])
+        return ins
+
+    def _decode(self, addr: int, mode: str, vec: int) -> Insn:
+        if mode == "arm":
+            w = self.img.read32(addr)
+            if w is None or not self.img.in_text(addr):
+                ins = Insn(addr, 4, 0, "arm", kind=TRAP, imm=2, trap_reason="outside text")
+            else:
+                ins = self.arm.decode(addr, w, vec)
+        else:
+            if not self.img.in_text(addr):
+                ins = Insn(addr, 2, 0, "thumb", kind=TRAP, imm=2, trap_reason="outside text")
+            else:
+                ins = self.thumb.decode(addr)
         return ins
 
     # ── jump tables ──────────────────────────────────────────────────────
@@ -194,6 +246,17 @@ class Analyzer:
 
     # ── one function ─────────────────────────────────────────────────────
     def analyze(self, entry: int, mode: str, entries: dict[int, str]) -> Function:
+        with self.img.track_reads() as pages:
+            if entry in self.exact_entries:
+                with self.img.track_bytes() as original:
+                    f = self._analyze(entry, mode, entries)
+                f.code_bytes = original
+            else:
+                f = self._analyze(entry, mode, entries)
+        f.code_pages = pages
+        return f
+
+    def _analyze(self, entry: int, mode: str, entries: dict[int, str]) -> Function:
         """Decode everything reachable from `entry`. The FPSCR vector length/stride is
         tracked along the way (functions are entered with LEN=STRIDE=0, as the procedure
         call standard requires) so VFP instructions in short-vector code are translated

@@ -86,6 +86,8 @@ std::vector<Layer> RomFsLayers(const std::vector<Mod>& mods);
 struct LibraryId {
     bool known = false;
     u32 text_base = 0, text_size = 0, text_crc32 = 0;
+    bool runtime_mods = false;
+    u32 base_text_base = 0, base_text_size = 0, base_text_crc32 = 0;
 };
 LibraryId RunningLibrary();
 // The game folder the running game was loaded from, and its program id (empty, 0: none runs).

@@ -80,6 +80,7 @@
 
 // windows.h last: it defines macros (Yield() is an empty one) that would break the project's declarations above it
 #include <windows.h>
+#include "pc_environment.h"
 #include <io.h>
 #include <shellapi.h>
 
@@ -124,7 +125,7 @@ std::string Env(const char* name) {
 // (the CRT's environment, which the runtime's getenv reads; only when not set already, unless `force`)
 void SetEnv(const char* name, const std::string& value, bool force = true) {
     if (!force && !Env(name).empty()) return;
-    _wputenv_s(mh4n::utf8::ToWide(name).c_str(), mh4n::utf8::ToWide(value).c_str());
+    pc_environment::set(mh4n::utf8::ToWide(name).c_str(), mh4n::utf8::ToWide(value), force);
 }
 
 bool Exists(const std::string& path) {
@@ -173,27 +174,41 @@ std::string Trimmed(std::string s) {
 
 void ReloadSaves();
 
-void FindPaths() {
+bool FindPaths(int argc, char* argv[]) {
     const char* base = SDL_GetBasePath();
     g_paths.exe_dir = Trimmed(base != nullptr ? base : ".");
     const std::string home = Env("MH4U_HOME");
-    g_paths.home = Trimmed(home.empty() ? g_paths.exe_dir : home);
+    const std::string root = Trimmed(home.empty() ? g_paths.exe_dir : home);
+    MakeDirs(root);
+    std::string selected = Env("MH4G_RELINK_PROFILE");
+    if (selected.empty()) selected = FirstLine(root + "/last_game.txt");
+    bool choose = false;
+    for (int i = 1; i < argc; ++i) {
+        if (!std::strcmp(argv[i], "--choose-game")) choose = true;
+        else if (!std::strncmp(argv[i], "--profile=", 10)) selected = argv[i] + 10;
+    }
+    if (choose || !pc_select_profile(selected)) {
+        const int picked = pc_message_screen(std::string(MH4U_APP_NAME) + " " + MH4U_APP_VERSION,
+            "请选择游戏。美版和日版分别使用自己的游戏文件、代码库、MOD、设置和存档。",
+            {"MH4U 美版 / 欧版", "MH4G 日版"}, {}, false);
+        if (picked < 0) return false;
+        selected = kPcProfiles[picked].key;
+        pc_select_profile(selected);
+    }
+    WriteText(root + "/last_game.txt", selected + "\n");
+    _wputenv_s(L"MH4G_RELINK_PROFILE", mh4n::utf8::ToWide(selected).c_str());  // Keep the selected game in child launchers.
+    g_paths.home = root + "/profiles/" + selected;
     MakeDirs(g_paths.home);
     g_paths.game_files = g_paths.home + "/game";
     g_paths.user = g_paths.home + "/user";
     ReloadSaves();
+    return true;
 }
 
 // The save folder (pc_app.h): MH4U_SAVE_FOLDER (a test), else save_folder.txt's (Save folder), else the game's own
 void ReloadSaves() {
-    const std::string appdata = Env("APPDATA");
-    if (!Env("MH4U_HOME").empty()) {  // (a test's home: all in it)
-        g_paths.own_saves = g_paths.home + "/user";
-        g_paths.backups = g_paths.home + "/save_backups";
-    } else {
-        g_paths.own_saves = Trimmed(appdata.empty() ? g_paths.home : appdata) + "/MH4U";
-        g_paths.backups = g_paths.own_saves + "/save_backups";
-    }
+    g_paths.own_saves = g_paths.home + "/user";
+    g_paths.backups = g_paths.home + "/save_backups";
     std::string saves = Env("MH4U_SAVE_FOLDER");
     if (saves.empty()) saves = FirstLine(g_paths.home + "/save_folder.txt");
     g_paths.save_folder = Trimmed(saves.empty() ? g_paths.own_saves : saves);
@@ -232,7 +247,7 @@ void Relaunch(const wchar_t* arg) {
     STARTUPINFOW si{};
     si.cb = sizeof si;
     PROCESS_INFORMATION pi{};
-    if (CreateProcessW(exe, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
+    if (pc_environment::create_process(exe, cmd.data(), &si, &pi)) {
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
         if (const std::string pids = Env("MH4U_TEST_PIDS"); !pids.empty()) {  // (a test: the runner waits for it too)
@@ -1012,9 +1027,10 @@ bool pc_restart_requested() { return g_restart; }
 bool pc_action(const char* method) {
     if (method == nullptr) return false;
     const std::string m = method;
-    if (m == "showGameFolder" || m == "restartApp" || m == "showBuilderNow") {  // (showBuilder asks first: pc_files.cpp)
+    if (m == "showGameSelection" || m == "showGameFolder" || m == "restartApp" || m == "showBuilderNow") {
         g_restart = true;
-        g_restart_arg = m == "showBuilderNow" ? L"--builder" : m == "showGameFolder" ? L"--choose-folder" : L"";
+        g_restart_arg = m == "showGameSelection" ? L"--choose-game" :
+                        m == "showBuilderNow" ? L"--builder" : m == "showGameFolder" ? L"--choose-folder" : L"";
         SDL_Event e{};
         e.type = SDL_EVENT_QUIT;
         SDL_PushEvent(&e);
@@ -1034,7 +1050,7 @@ int main(int argc, char* argv[]) {
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "MH4U", SDL_GetError(), nullptr);
         return 1;
     }
-    FindPaths();
+    if (!FindPaths(argc, argv)) { SDL_Quit(); return 0; }
     for (int i = 1; i < argc; ++i)  // (the error screen after a crash: before the log is moved, it reads that session's)
         if (!std::strncmp(argv[i], "--crashed", 9)) {
             app_settings_init(g_paths.home);
@@ -1043,12 +1059,16 @@ int main(int argc, char* argv[]) {
             return status;
         }
     OpenLog();
-    std::fprintf(stderr, "[Info] App: MH4U for PC %s\n", MH4U_APP_VERSION);
+    std::fprintf(stderr, "[Info] App: MH4G-Relink for PC %s, profile %s\n", MH4U_APP_VERSION, pc_profile().key);
     diag_log_env();
     Logf("home %s, saves in %s", g_paths.home.c_str(), g_paths.save_folder.c_str());
     Logf("the start: main %lld ms after the process was made, the log at %lld ms (SDL's start between)", main_ms,
          MsSinceProcessStart());
     app_settings_init(g_paths.home);
+    if (app_setting("Interface", "Language").empty()) {
+        app_setting_set("Interface", "Language", "zh-CN");
+        app_settings_save();
+    }
     diag_log_ini("mh4u-app.ini (the app's options; names and passwords hidden)", app_settings_path());
     // (the PC's layout until the settings change it: both screens, the touch screen beside the top one)
     if (app_setting("Display", "Layout").empty()) {
@@ -1115,15 +1135,10 @@ int main(int argc, char* argv[]) {
         Logf("the code library read ahead: %zu MB in %llu ms", total >> 20, static_cast<unsigned long long>(SDL_GetTicks() - t0));
     }).detach();
     LoadDragTest();
-    // The pipeline cache in a place of the user's own (%LOCALAPPDATA%\MH4U\cache\pipelines), not in the program's
-    // folder: a new version unpacked into a new folder starts with every pipeline already known instead of compiling
-    // them all again (the first start's black screen). MH4U_PIPELINE_DIR=<folder> names another; a home of the tests'
-    // own (MH4U_HOME) keeps it inside, as before.
+    // Each profile keeps its own pipeline cache. MH4U_PIPELINE_DIR can override it for tests.
     std::string pipeline_root = user;
     if (const std::string own = Env("MH4U_PIPELINE_DIR"); !own.empty()) {
         pipeline_root = own;
-    } else if (Env("MH4U_HOME").empty()) {
-        if (const std::string local = Env("LOCALAPPDATA"); !local.empty()) pipeline_root = local + "/MH4U";
     }
     MakeDirs(pipeline_root + "/cache");
     cache_clear_start(pipeline_root);  // (<root>/cache/pipelines: the settings' Clear shader cache works on it there)
@@ -1155,11 +1170,11 @@ int main(int argc, char* argv[]) {
     content_init(user);
     content_set_game(game);
     {  // the app's own cheats (faster eating and drinking, as Android's and MHGU's), off, the first time: beside MH4U.exe
-        std::ifstream own(P(g_paths.exe_dir + "/cheats/comer_rapido.txt"), std::ios::binary);
+        std::ifstream own(P(g_paths.exe_dir + "/cheats/" + pc_profile().key + "/comer_rapido.txt"), std::ios::binary);
         const std::string text((std::istreambuf_iterator<char>(own)), std::istreambuf_iterator<char>());
         if (!text.empty()) content_add_port_cheats(text);
     }
-    verify_files_init(VerifyPaths{g_paths.home, game, code, user, g_paths.save_folder, MH4U_PC_CODE_ID});
+    verify_files_init(VerifyPaths{g_paths.home, game, code, user, g_paths.save_folder, pc_profile().library_id});
     if (!Exists(user + "/mh4u.ini")) first_run_write(user + "/mh4u.ini", first_run_probe());
     else first_run_fill(user + "/mh4u.ini");
     {  // one screen (mh4u.ini's single_screen): the touch screen's corner starts hidden, as on Android
@@ -1168,11 +1183,11 @@ int main(int argc, char* argv[]) {
         const std::string env_one = Env("MH4U_SINGLE_SCREEN");
         const std::string run_one = env_one.empty() ? one : env_one;
         const bool run_on = run_one == "1" || run_one == "on" || run_one == "true" || run_one == "yes";
-        ui_set_one_screen(code_mod || (run_on && content_title() == kContentTitle));
+        ui_set_one_screen(code_mod || (run_on && content_has_native_single_screen(content_title())));
         if (code_mod) {
             SetEnv("MH4U_SINGLE_SCREEN", "off");
             if (on) Logf("one screen: off for this start (a code mod is on)");
-        } else if (on && !touch_start_set && content_title() == kContentTitle) {
+        } else if (on && !touch_start_set && content_has_native_single_screen(content_title())) {
             ui_set_bottom_default(false);
         }
     }
@@ -1189,7 +1204,8 @@ int main(int argc, char* argv[]) {
     // OpenGL draws the window's picture (pc_screens.cpp: the renderer's buffers with no copy, the colour filter, PS1
     // style, frame generation); SDL's default renderer (Direct3D 11) if a GL context can't be had (MH4U_RENDERER=<SDL's
     // name of one>: that one, a test)
-    SDL_Window* window = pc_display_create_window("MH4U", start_display, SDL_WINDOW_OPENGL);
+    const std::string window_title = std::string(MH4U_APP_NAME) + " - " + pc_profile().name;
+    SDL_Window* window = pc_display_create_window(window_title.c_str(), start_display, SDL_WINDOW_OPENGL);
     Logf("the start: the window at %lld ms", MsSinceProcessStart());
     if (window == nullptr) {
         Logf("SDL_CreateWindow: %s", SDL_GetError());
@@ -1689,6 +1705,7 @@ int main(int argc, char* argv[]) {
             UiGameState state;
             state.menu = game.menu;
             state.weapon_drawn = game.weapon_drawn;
+            state.weapon = game.weapon;
             state.ranged = game.ranged;
             state.bow_type = game.bow_type;
             state.item_bar_shown = game.item_bar_shown;
@@ -1845,7 +1862,7 @@ int main(int argc, char* argv[]) {
             // it is on its way, in the menus' gold on their dark wine, rather than a black window
             SDL_SetRenderDrawColor(renderer, 0x2A, 0x0A, 0x10, 255);
             SDL_RenderFillRect(renderer, nullptr);
-            const char* title = "MH4U";
+            const char* title = pc_profile().name;
             const char* line = settings_spanish() ? "Iniciando el juego..." : "Starting the game...";
             const float big = std::max(2.0f, std::floor(win_h / 120.0f)), small = std::max(1.0f, std::floor(win_h / 360.0f));
             SDL_SetRenderDrawColor(renderer, 0xD4, 0xAF, 0x37, 255);

@@ -126,9 +126,9 @@ final class SaveFolder {
 
     /** "2 hunters · saved 2026-11-09 18:30", or "no save". */
     static String line(Info i, boolean es) {
-        if (!i.valid) return es ? "sin partida" : "no save";
-        String who = es ? (i.hunters == 1 ? "1 cazador" : i.hunters + " cazadores") : (i.hunters == 1 ? "1 hunter" : i.hunters + " hunters");
-        return who + (es ? " · guardada el " : " · saved ") + when(i.time);
+        if (!i.valid) return es ? "sin partida" : LauncherLocale.text("no save");
+        String who = es ? (i.hunters == 1 ? "1 cazador" : i.hunters + " cazadores") : (i.hunters == 1 ? LauncherLocale.text("1 hunter") : i.hunters + LauncherLocale.text(" hunters"));
+        return who + (es ? " · guardada el " : LauncherLocale.text(" · saved ")) + when(i.time);
     }
 
     // ---- choosing a folder
@@ -149,14 +149,14 @@ final class SaveFolder {
         String p = picked.getAbsolutePath();
         if (p.contains("/Android/data/") || p.endsWith("/Android/data") || p.contains("/Android/obb"))
             return es ? "Esa carpeta es de una app y Android la mantiene cerrada. Elige otra."
-                      : "That folder belongs to an app, and Android keeps it closed. Choose another one.";
+                      : LauncherLocale.text("That folder belongs to an app, and Android keeps it closed. Choose another one.");
         String own = home(c).getAbsolutePath();
         if (p.equals(own) || p.startsWith(own + "/"))
             return es ? "Esa es la carpeta propia del juego. Elige otra, o usa \"Usar la carpeta propia del juego\"."
-                      : "That is the game's own folder. Choose another one, or use \"Use the game's own folder\".";
+                      : LauncherLocale.text("That is the game's own folder. Choose another one, or use \"Use the game's own folder\".");
         if (!picked.isDirectory() || AppHome.probe(picked) != 0)
             return es ? "El juego no puede escribir en esa carpeta. Elige una en la memoria del teléfono."
-                      : "The game can't write in that folder. Choose one in the phone's storage.";
+                      : LauncherLocale.text("The game can't write in that folder. Choose one in the phone's storage.");
         return null;
     }
 
@@ -193,8 +193,8 @@ final class SaveFolder {
         try {
             if (!path.isEmpty()) {
                 File to = new File(path);
-                if (!to.isDirectory() && !to.mkdirs()) throw new IOException(es ? "no se pudo crear " + to : "couldn't make " + to);
-                if (AppHome.probe(to) != 0) throw new IOException(es ? "no se puede escribir en " + to : "can't write in " + to);
+                if (!to.isDirectory() && !to.mkdirs()) throw new IOException(es ? "no se pudo crear " + to : LauncherLocale.text("couldn't make ") + to);
+                if (AppHome.probe(to) != 0) throw new IOException(es ? "no se puede escribir en " + to : LauncherLocale.text("can't write in ") + to);
                 Info there = describe(to), here = describe(from);
                 if (!to.equals(from)) {
                     if (!keepFolder || !there.valid) {
@@ -205,7 +205,7 @@ final class SaveFolder {
                     }
                 }
                 File sd = new File(to, "sdmc");
-                if (!sd.isDirectory() && !sd.mkdirs()) throw new IOException("couldn't make " + sd);  // (the runtime's root)
+                if (!sd.isDirectory() && !sd.mkdirs()) throw new IOException(LauncherLocale.text("couldn't make ") + sd);  // (the runtime's root)
                 AppHome.write(file(c, "save_folder.txt"), to.getAbsolutePath());
                 if (now != null && !now.equals(to)) unmark(c, now);
                 Log.i(TAG, "save folder: " + to + (keepFolder ? " (its save kept)" : " (this device's save copied there)"));
@@ -260,22 +260,22 @@ final class SaveFolder {
 
     private static void swap(File staged, File place, File aside) throws IOException {
         File parent = place.getParentFile();
-        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException("couldn't make " + parent);
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException(LauncherLocale.text("couldn't make ") + parent);
         if (place.exists()) {
             aside.getParentFile().mkdirs();
-            if (!place.renameTo(aside)) throw new IOException("couldn't move " + place + " aside");
+            if (!place.renameTo(aside)) throw new IOException(LauncherLocale.text("couldn't move ") + place + LauncherLocale.text(" aside"));
         }
         if (!staged.renameTo(place)) {
             if (aside.exists()) aside.renameTo(place);  // (the old one back)
-            throw new IOException("couldn't put " + place + " in place");
+            throw new IOException(LauncherLocale.text("couldn't put ") + place + LauncherLocale.text(" in place"));
         }
     }
 
     static void copyTree(File from, File to) throws IOException {
         if (from.isDirectory()) {
-            if (!to.isDirectory() && !to.mkdirs()) throw new IOException("couldn't make " + to);
+            if (!to.isDirectory() && !to.mkdirs()) throw new IOException(LauncherLocale.text("couldn't make ") + to);
             File[] list = from.listFiles();
-            if (list == null) throw new IOException("can't read " + from);
+            if (list == null) throw new IOException(LauncherLocale.text("can't read ") + from);
             for (File f : list) copyTree(f, new File(to, f.getName()));
             return;
         }
@@ -284,13 +284,13 @@ final class SaveFolder {
 
     static void copyChecked(File src, File dst) throws IOException {
         File parent = dst.getParentFile();
-        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException("couldn't make " + parent);
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException(LauncherLocale.text("couldn't make ") + parent);
         File tmp = new File(dst.getParentFile(), dst.getName() + PREFIX + "-copy");
         tmp.delete();
         AppHome.copy(src, tmp);
         if (!tmp.renameTo(dst) && !(dst.delete() && tmp.renameTo(dst))) {
             tmp.delete();
-            throw new IOException("couldn't replace " + dst);
+            throw new IOException(LauncherLocale.text("couldn't replace ") + dst);
         }
         dst.setLastModified(src.lastModified());
     }

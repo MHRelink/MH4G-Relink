@@ -49,6 +49,11 @@ extern "C" {
 #define MH4G_ITEM_BAR
 #endif
 
+#if __has_include("mh4g/single_screen.h")
+#include "mh4g/single_screen.h"
+#define MH4G_SINGLE_SCREEN
+#endif
+
 namespace Port::Hooks {
 
 namespace {
@@ -915,6 +920,34 @@ void Frame(RCtx* ctx, RFunc original) {
             rd32(ctx, render + SLTRENDER_DISPLAY_SKIP + 4),
             rd32(ctx, render + SLTRENDER_RENDER_FLAGS));
 }
+
+bool mh4g_single_screen_ready = false;
+
+#ifdef MH4G_SINGLE_SCREEN
+void Mh4gFrame(RCtx* ctx, RFunc original) {
+    PACE_MARK(kFrameStart, static_cast<u32>(frames));
+    PACE_GAME_FRAME(static_cast<u32>(frames));
+    if (mh4g_single_screen_ready) {
+        if (const auto line = OneScreen::Frame(ctx, options.single_screen); !line.empty()) LogInfo("{}", line);
+    }
+    original(ctx);
+    ++frames;
+}
+
+void Mh4gLayoutObjectConstants(RCtx* ctx, RFunc original) {
+    const u32 object = ctx->r[0], draw = ctx->r[1];
+    original(ctx);
+    if (mh4g_single_screen_ready && object && draw) {
+        const u32 screen = (rd32(ctx, draw + 0x1bc) >> 1) & 0x1f;
+        OneScreen::ObjectScissor(ctx, object, draw, screen);
+        if (const u32 constants = rd32(ctx, draw + 0x83c))
+            OneScreen::ObjectConstants(ctx, object, draw, constants, screen);
+    }
+#ifdef MH4G_ITEM_BAR
+    Mh4gItemBar::Detail::Apply(ctx, object, draw);
+#endif
+}
+#endif
 
 /// Whether `camera` is shown on the bottom screen (only top-screen views get widened).
 bool OnBottomScreen(RCtx* ctx, u32 camera) {
@@ -3904,7 +3937,7 @@ constexpr Hook HOOKS[] = {
 /// version of the game (EUR, whose code sits a little further along) finds them by name;
 /// a library without names is USA v1.3.0's.
 u32 HookAddress(const RCodeInfo& info, const Hook& hook) {
-    if (info.hook_names) {
+    if (info.hook_names && info.hook_addrs) {
         for (u32 i = 0; i < info.hook_count; ++i) {
             if (info.hook_names[i] && std::string_view(info.hook_names[i]) == hook.name) {
                 return info.hook_addrs[i];
@@ -3932,6 +3965,8 @@ void SetShownWidth(float fraction) {
 std::vector<std::string> Install(const RCodeInfo& info) {
     std::vector<std::string> log;
     mh4g_basic = (info.title_id & 0xffffffffull) == 0x0011d700ull;
+    mh4g_single_screen_ready = false;
+    OneScreen::Reset(mh4g_basic);
 #ifdef MH4G_ITEM_BAR
     Mh4gItemBar::Reset();
 #endif
@@ -4015,7 +4050,6 @@ std::vector<std::string> Install(const RCodeInfo& info) {
     if (mh4g_basic) {
         // shortcut: MH4G has different object fields, enable more hooks only after their layouts are verified.
         options.widescreen = 0;
-        options.single_screen = false;
         P().SetRefreshRate(0);
         P().InstallNetSync(NetSyncMode::Off, options.net_sync_slack, log);
         P().SetTopScreenRows(TOP_ROWS);
@@ -4035,7 +4069,11 @@ std::vector<std::string> Install(const RCodeInfo& info) {
         Mh4gItemBar::Configure(options.hud_dx[HUD_ITEMS], options.hud_dy[HUD_ITEMS], 1.0f,
                               options.hud_hidden[HUD_ITEMS]);
 #endif
-        log.push_back("MH4G basic profile: 60 fps, original game screens and input; MH4U object-layout enhancements disabled");
+#ifdef MH4G_SINGLE_SCREEN
+        mh4g_single_screen_ready = Mh4gSingleScreen::Install(info, Mh4gFrame, Mh4gLayoutObjectConstants, log);
+#endif
+        if (!mh4g_single_screen_ready) options.single_screen = false;
+        log.push_back("MH4G profile: 60 fps, Japanese layout hooks; MH4U gameplay enhancements disabled");
         return log;
     }
     // local wireless play over network rooms, for any program on recompiled code
@@ -4358,6 +4396,7 @@ bool SetOption(const std::string& key, const std::string& value) {
         return false;
     }
     Set(options, key, value);
+    if (mh4g_basic && !mh4g_single_screen_ready) options.single_screen = false;
 #ifdef MH4G_ITEM_BAR
     if (mh4g_basic && (key == "hud_items" || key == "item_bar"))
         Mh4gItemBar::Configure(options.hud_dx[HUD_ITEMS], options.hud_dy[HUD_ITEMS], 1.0f,

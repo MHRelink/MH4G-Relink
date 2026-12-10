@@ -273,7 +273,7 @@ bool ui_event(const SDL_Event& e, const UiScreens& screens) {
     }
 }
 
-void ui_frame(int width, int height, const UiScreens& screens, bool controller) {
+void ui_frame(int width, int height, const UiScreens& screens, bool controller, const char* message) {
     if (!ui_drawable()) {  // (going to the background: no frame of the menus, nothing held)
         g_input = UiInput{};
         return;
@@ -300,6 +300,15 @@ void ui_frame(int width, int height, const UiScreens& screens, bool controller) 
     pc_input_frame(width, height);  // (the list of the controls; the first starts' line)
 #endif
     settings_panel(&g_settings_open);  // (also the FPS counter, while it is on)
+    if (message && *message) {
+        // SDL's debug font cannot display Chinese paths or translated startup errors.
+        ImGui::SetNextWindowPos(ImVec2(24, 24));
+        ImGui::SetNextWindowSize(ImVec2(std::max(1, width - 48), 0));
+        ImGui::Begin("##startup_error", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                     ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_AlwaysAutoResize);
+        ImGui::TextWrapped("%s", message);
+        ImGui::End();
+    }
     g_input = in;
     ImGui::Render();
     ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), g_renderer);

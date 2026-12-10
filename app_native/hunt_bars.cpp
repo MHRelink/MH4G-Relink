@@ -9,6 +9,7 @@
 #include "imgui.h"
 #include "platform/monster_names.h"  // (the names: mh4n reads them from the game's RomFS, 1.0.1.1)
 #include "settings_panel.h"
+#include "settings_locale.h"
 #include "ui.h"
 
 namespace {
@@ -164,7 +165,7 @@ void hunt_bars_draw(const SDL_FRect& top) {
     std::vector<std::string> names;
     if (healths.empty() && editing) {  // (a stand-in, named in the menus' language)
         healths.push_back(Port::HuntAids::Health{1900, 2546, true, 0, 0});
-        names.push_back(settings_spanish() ? "Monstruo" : "Monster");
+        names.push_back(settings_message(settings_language(), "Monster", "Monstruo"));
     } else {
         for (const Port::HuntAids::Health& h : healths) names.push_back(mh4n::platform::monster_names::Name(language, h.kind));
     }

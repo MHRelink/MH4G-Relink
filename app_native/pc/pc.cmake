@@ -8,6 +8,11 @@
 #   cmake -S app_native -B <build> -G Ninja -DMH4N_DIR=<mh4n> -DSDL3_DIR=<SDL3 for Windows>/lib/cmake/SDL3
 #         -DMH4U_PC_CODE_ID=<mh4n tools/build_game.py --print-id --pc> (llvm-mingw's clang: scripts/build_pc.sh)
 set(MH4U_PC_CODE_ID "" CACHE STRING "the code library id MH4U.exe runs with (mh4n tools/build_game.py --print-id --pc)")
+set(MH4G_PC_CODE_ID "" CACHE STRING "MH4G library ID (build_game.py --print-id --pc --profile mh4g)")
+string(LENGTH "${MH4G_PC_CODE_ID}" MH4G_ID_LENGTH)
+if(NOT MH4G_ID_LENGTH EQUAL 16 OR NOT MH4G_PC_CODE_ID MATCHES "^[0-9a-f]+$")
+  message(FATAL_ERROR "Give MH4G_PC_CODE_ID from build_game.py --print-id --pc --profile mh4g")
+endif()
 if(NOT MH4U_PC_CODE_ID MATCHES "^[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]$")
   message(FATAL_ERROR "MH4U_PC_CODE_ID is '${MH4U_PC_CODE_ID}': give it mh4n's tools/build_game.py --print-id --pc")
 endif()
@@ -23,7 +28,7 @@ foreach(lang C CXX)
 endforeach()
 
 # the app's sources that both apps build (the Android-only ones stay in ../CMakeLists.txt)
-set(MH4U_SHARED_SRC controls.cpp padmap.cpp ui.cpp touch.cpp town.cpp third_party/imgui_backends/imgui_impl_sdlrenderer3.cpp
+set(MH4U_SHARED_SRC controls.cpp padmap.cpp ui.cpp touch.cpp dpad_toggle_shortcut.cpp town.cpp third_party/imgui_backends/imgui_impl_sdlrenderer3.cpp
     perfstats.cpp game_options.cpp settings_panel.cpp app_settings.cpp net_rooms.cpp game_keyboard.cpp content.cpp
     app_live.cpp first_run.cpp chat_app.cpp cache_clear.cpp verify_files.cpp diag.cpp hunt_numbers.cpp hunt_bars.cpp
     quick_items.cpp)
@@ -40,7 +45,7 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/locales/zh_cn/font.cmake")
 endif()
 # the builder (pc_builder.cpp), the settings' files and folders (pc_files.cpp) and the .zip reader they share (unzip.c)
 # the error screen when the game crashes (pc_crash.cpp) and the update notice (pc_updates.cpp)
-target_sources(MH4U PRIVATE pc/pc_builder.cpp pc/pc_files.cpp pc/unzip.c pc/pc_crash.cpp pc/pc_updates.cpp)
+target_sources(MH4U PRIVATE pc/pc_builder.cpp pc/pc_files.cpp pc/unzip.c pc/pc_crash.cpp pc/pc_updates.cpp pc/pc_environment.cpp)
 # the port's chat (chat/, as the Android app's: its WebSocket through WinHTTP on Windows, chat_ws_win.cpp)
 set(CHAT_SRC chat/chat.cpp chat/chat_crypto.cpp chat/chat_json.cpp chat/chat_text.cpp chat/chat_overlay.cpp
              chat/chat_ws_android.cpp chat/chat_ws_win.cpp chat/chat_ws_none.cpp chat/chat_secp256k1.c)
@@ -52,14 +57,14 @@ target_include_directories(MH4U PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${MH4N_DIR}/
                            third_party/imgui_backends pc pc/compat)
 # (the POSIX calls MinGW spells otherwise, for the shared sources: pc/compat/pc_compat.h; android/log.h is a stand-in there)
 target_compile_options(MH4U PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-include${CMAKE_CURRENT_SOURCE_DIR}/pc/compat/pc_compat.h>)
-target_compile_definitions(MH4U PRIVATE MH4U_PC_CODE_ID="${MH4U_PC_CODE_ID}" NOMINMAX WIN32_LEAN_AND_MEAN
+target_compile_definitions(MH4U PRIVATE MH4U_PC_CODE_ID="${MH4U_PC_CODE_ID}" MH4G_PC_CODE_ID="${MH4G_PC_CODE_ID}" NOMINMAX WIN32_LEAN_AND_MEAN
                            _CRT_SECURE_NO_WARNINGS)
 target_link_libraries(MH4U PRIVATE mh4n::app mh4n_imgui SDL3::SDL3 ws2_32 iphlpapi winhttp bcrypt shell32 ole32 shlwapi
                       opengl32 dxgi d3d11 psapi windowscodecs)
 # libc++ and the C runtime inside the program (only SDL3.dll beside it), and a bigger stack for the main thread
 target_link_options(MH4U PRIVATE -static -Wl,--stack,8388608)
 # (beside the runtime's own programs: <build>/bin)
-set_target_properties(MH4U PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+set_target_properties(MH4U PROPERTIES OUTPUT_NAME "MH4G-Relink" RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
 # MH4U.exe's icon (pc/MH4U.ico: the Android app's launcher icon) and version (pc/MH4U.rc): app_version.h's
 # MH4U_APP_VERSION and its numbers, 1.0.1.1 -> 1,0,1,1, unquoted (MH4U.rc makes the text a string). The release's flags

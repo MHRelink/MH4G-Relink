@@ -15,9 +15,8 @@
 //
 // Execute runs a cheat's lines once, as Azahar's GatewayCheat::Execute, against a CheatTarget: the
 // game's memory and the pad's state. Departures from Azahar:
-//  - Azahar invalidates the JIT's cache after each write; the port's code is recompiled ahead of time
-//    and never reads its instructions from memory, so a cheat that writes into the game's code does
-//    nothing (TouchesCode tells such a cheat apart, for the app to say so);
+//  - the native runtime observes actual code writes and resumes changed compiled frames in its
+//    interpreter; TouchesCode is only a static UI hint and does not decide whether writes run;
 //  - a patch line (EXXXXXXX) that claims more bytes than its cheat has lines stops at the last line
 //    (Azahar reads past the end of its list);
 //  - nothing is logged per bad line at load (the count is), and enabling a cheat logs nothing;
@@ -113,10 +112,9 @@ public:
     // How many lines are not codes (not 17 characters, or not hexadecimal).
     std::size_t InvalidLines() const;
     // Does a write of this cheat land in [begin, end) as far as the lines alone tell (an offset loaded
-    // from memory is not followed)? The game's code there is recompiled: such a write changes nothing.
+    // from memory is not followed)? Actual runtime writes are observed independently of this hint.
     bool TouchesCode(u32 begin, u32 end) const;
-    // Its writes into [begin, end) as bytes by address, for a code patch (the port runs the code recompiled, so a
-    // cheat's change to it only takes effect built into the code library, as a code mod): only when the lines alone
+    // Its constant writes into [begin, end) as bytes by address, for an optional static code patch: only when the lines alone
     // tell every one of them, whatever happens while it runs - constant values (0, 1, 2, E) at offsets the lines set
     // (D3, DC, D2), with no condition, button, loop or offset read from memory before them. False, and in *why:
     // "conditional", "loaded_offset", "register" (a value from memory) or "none" (no write lands there).

@@ -19,6 +19,7 @@
 #include <cctype>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <filesystem>
@@ -201,13 +202,16 @@ std::string GameTitle() {
     const uint64_t id = ProgramId();
     char low[16];
     std::snprintf(low, sizeof low, "%08llx", static_cast<unsigned long long>(id & 0xffffffffull));
-    if ((id >> 32) == 0x00040000ull || (id >> 32) == 0x0004000Eull)
+    if (pc_profile().accepts_title(id))
         for (const char* t : TITLES)
             if (low == std::string(t)) return t;
-    if (id != 0) return TITLES[0];
-    for (const char* t : TITLES)
-        if (IsFile(DataDir(SaveRoot(), t) / "system")) return t;
-    return TITLES[0];
+    const char* fallback = pc_profile().japanese ? "0011d700" : TITLES[0];
+    if (id != 0) return fallback;
+    for (const char* t : TITLES) {
+        if (pc_profile().accepts_title(0x0004000000000000ull | std::strtoull(t, nullptr, 16)) &&
+            IsFile(DataDir(SaveRoot(), t) / "system")) return t;
+    }
+    return fallback;
 }
 std::string ModTitle() { return "00040000" + GameTitle(); }
 
@@ -483,18 +487,6 @@ std::set<std::string> GameFolderMods() {
     }
     return out;
 }
-// A mod that changes the code starts off: load_order.txt gets "# off: <name>" unless it lists the name already
-void KeepOff(const fs::path& mods, const std::string& name) {
-    const fs::path list = mods / "load_order.txt";
-    std::vector<std::string> lines = Lines(list);
-    for (const std::string& l : lines)
-        if (l == name || l == "# off: " + name) return;
-    if (lines.empty()) lines.push_back("# Written by the app: the mods in load order, one per line; \"# off: name\" keeps one that is off.");
-    lines.push_back("# off: " + name);
-    std::string text;
-    for (const std::string& l : lines) text += l + "\n";
-    WriteText(list, text);
-}
 // A .zip unpacked into `to` (nothing outside it)
 void Unpack(const std::string& zip, const fs::path& to) {
     Unzip z;
@@ -579,7 +571,6 @@ void ImportMod(const std::string& picked, bool folder) {
         DeleteTree(to);  // (the same mod again: the new copy replaces it, its place and state kept)
         fs::rename(root, to, ec);
         if (ec) throw Fail{"unwritable", U(to)};
-        if (code) KeepOff(mods, name);
         outcome = "ok\n" + name + "\n" + (code ? "1" : "0") + "\n";
     } catch (const Fail& f) {
         outcome = "error\n" + f.code + "\n" + OneLine(f.detail) + "\n";
@@ -598,6 +589,7 @@ struct SaveInfo {
 SaveInfo DescribeSave(const fs::path& root) {
     SaveInfo i;
     for (const char* t : TITLES) {
+        if (t != GameTitle()) continue;
         const fs::path d = DataDir(root, t);
         if (SizeOf(d / "system") != kSystemSize) continue;
         i.valid = true;
@@ -629,6 +621,7 @@ fs::path Backup(const fs::path& root, const std::string& what) {
     fs::path keep = Backups() / (Stamp() + "-" + what);
     for (int n = 2; IsDir(keep); n++) keep = Backups() / (Stamp() + "-" + what + "-" + std::to_string(n));
     for (const char* t : TITLES) {
+        if (t != GameTitle()) continue;
         if (!IsDir(DataDir(root, t))) continue;
         CopyTree(DataDir(root, t), keep / t / "data");
         if (IsFile(MetaFile(root, t))) CopyChecked(MetaFile(root, t), keep / t / "00000001.metadata");
@@ -660,6 +653,7 @@ void CopySave(const fs::path& from, const fs::path& to) {
     DeleteTree(old);
     std::vector<std::string> titles;
     for (const char* t : TITLES) {
+        if (t != GameTitle()) continue;
         if (!IsFile(DataDir(from, t) / "system")) continue;
         titles.push_back(t);
         CopyTree(DataDir(from, t), incoming / t / "data");
@@ -922,6 +916,7 @@ std::pair<std::string, std::string> ApplySaveImport(bool es) {
         DeleteTree(from);
         int titles = 0;
         for (const char* t : TITLES) {
+            if (t != GameTitle()) continue;
             const fs::path src = staged / t, data = src / "data";
             if (!IsDir(data)) continue;
             if (!IsFile(data / "system")) {
@@ -964,10 +959,11 @@ std::pair<std::string, std::string> ApplySaveImport(bool es) {
 // Export save: a new folder "MH4U save <date>" in the one chosen, the save in Azahar's layout
 void ExportSave(const std::string& picked) {
     const bool es = Spanish();
-    const fs::path out = P(picked) / ("MH4U save " + Stamp());
+    const fs::path out = P(picked) / (std::string(pc_profile().save_name) + " save " + Stamp());
     int copied = 0;
     try {
         for (const char* t : TITLES) {
+            if (t != GameTitle()) continue;
             const fs::path save = DataDir(SaveRoot(), t);
             if (!IsFile(save / "system")) continue;
             CopyTree(save, DataDir(out, t));
@@ -1538,6 +1534,7 @@ void ApplyExtra() {
     try {
         int copied = 0;
         for (const char* t : TITLES) {
+            if (t != GameTitle()) continue;
             std::vector<fs::path> files;
             for (const fs::path& f : Kids(staged / t, false))
                 if (IsQuest(Name(f))) files.push_back(f);
@@ -1627,6 +1624,23 @@ void SyncMods(const std::string& game_folder) {
             if (!src.empty()) now[name] = src;
         }
     }
+    // Inherit the game folder's explicit defaults only on first sync; keep the user's later choices.
+    std::vector<std::string> order = Lines(to / "load_order.txt");
+    std::set<std::string> known;
+    for (const std::string& line : order)
+        known.insert(line.compare(0, 7, "# off: ") == 0 ? line.substr(7) : line);
+    bool inherited = false;
+    for (const std::string& line : Lines(from / "load_order.txt")) {
+        const std::string name = line.compare(0, 7, "# off: ") == 0 ? line.substr(7) : line;
+        if (!now.count(name) || before.count(name) || IsDir(to / P(name)) || !known.insert(name).second) continue;
+        order.push_back(line);
+        inherited = true;
+    }
+    if (inherited) {
+        std::string text;
+        for (const std::string& line : order) text += line + "\n";
+        WriteText(to / "load_order.txt", text);
+    }
     for (const auto& [name, sig] : before)  // (gone from there: gone from here)
         if (!now.count(name) && !name.empty() && name[0] != '.' && name.find('/') == std::string::npos) {
             DeleteTree(to / P(name));
@@ -1640,7 +1654,6 @@ void SyncMods(const std::string& game_folder) {
             Log("mods: " + name + " is in the game folder and in the program: the program's is kept");
             continue;
         }
-        if (!before.count(name) && ChangesCode(src)) KeepOff(to, name);  // (a code mod starts off: build the code with it)
         if (!before.count(name) || before[name] != sig || !IsDir(dest)) {
             const fs::path tmp = to / ".sync";
             DeleteTree(tmp);

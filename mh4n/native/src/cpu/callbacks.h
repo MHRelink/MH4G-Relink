@@ -16,6 +16,8 @@ struct CodeHostCallbacks {
     static void Budget(RCtx* ctx);
     static u32 SlowRead(RCtx* ctx, u32 address, u32 size);
     static void SlowWrite(RCtx* ctx, u32 address, u32 value, u32 size);
+    static void Resume(RCtx* ctx, u32 pc, u32 return_pc, u32 return_sp, u32 flags,
+                       const u32* local_targets, u32 local_count, const RCodeLink* link_calls, u32 link_count);
 };
 
 }  // namespace mh4n

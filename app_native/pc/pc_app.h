@@ -1,20 +1,15 @@
 // MH4U for PC: the PC program's own parts (pc/*.cpp), between its main (pc_main.cpp), the game folder screen
 // (pc_launcher.cpp) and what the Android app's Java side does (pc_platform.cpp).
 //
-// The program's folders. Its home, MH4U_HOME or else the folder MH4U.exe is in (as MHGU for PC's), holds what Android
-// keeps in the app's external folder: mh4u-app.ini (the app's settings), log.txt (and the two before it), game_folder.txt
-// (the game folder chosen), game/ (the small files read from the game and its update: exheader, code, icon, source.txt;
-// the RomFS is read in place from the player's files) and user/ (mh4u.ini, the system's data, the caches, the DLC
-// imported). The save (the console's SD card, sdmc/) is in the save folder: the game's own, %APPDATA%\MH4U (the player's
-// own folder whatever folder MH4U.exe is unpacked to, as MHGU for PC's %APPDATA%\MHGURecomp), or the one chosen in the
-// settings (Save folder: save_folder.txt in the home names it, as on Android); the saves an import or a change of save
-// folder replaces are kept in %APPDATA%\MH4U\save_backups. Tests: with MH4U_HOME the game's own save folder is
-// <home>/user and the backups <home>/save_backups; MH4U_SAVE_FOLDER stands in for a folder chosen.
+// Each game has its own profiles/<key>/ below the executable (or MH4U_HOME for tests). That home holds settings,
+// logs, the selected game folder, extracted game/, user/ (including sdmc/), caches and save_backups/.
+// save_folder.txt can select another save root; old PC installations are imported explicitly through Import save.
 #pragma once
 
 #include <string>
 #include <utility>
 #include <vector>
+#include "pc_profile.h"
 
 struct PcPaths {
     std::string exe_dir;      // MH4U.exe's folder (UTF-8, no slash at the end)
@@ -22,7 +17,7 @@ struct PcPaths {
     std::string game_files;   // <home>/game
     std::string user;         // <home>/user
     std::string save_folder;  // the folder that holds sdmc/ (the game's own or the one chosen)
-    std::string own_saves;    // the game's own save folder (%APPDATA%/MH4U)
+    std::string own_saves;    // <home>/user (holds sdmc/)
     std::string backups;      // save_backups (in the game's own save folder)
 };
 const PcPaths& pc_paths();
@@ -32,8 +27,6 @@ void pc_paths_reload_saves();
 std::string pc_game_folder();
 
 // The code library this program runs with (pc.cmake's MH4U_PC_CODE_ID: mh4n tools/build_game.py --print-id --pc)
-constexpr const char* kPcLibrary = "mh4u_code_native.dll";
-constexpr const char* kPcLibraryId = "mh4u_code_native.id";
 
 // A game folder as the player made it: the game (.3ds, .cci or .cxi) and its 1.3.0 update (.cia), both decrypted, the
 // code library (mh4u_code_native.dll and its .id) and, if wanted, mods/ and textures/. What is in it, and what is wrong.

@@ -19,7 +19,7 @@ if(NOT ANDROID)
   return()
 endif()
 
-add_library(main SHARED android_main.cpp controls.cpp padmap.cpp ui.cpp touch.cpp town.cpp third_party/imgui_backends/imgui_impl_sdlrenderer3.cpp perf_hint.c thread_place.c perfstats.cpp game_options.cpp settings_panel.cpp app_settings.cpp net_rooms.cpp net_lan.cpp game_keyboard.cpp gpu_driver.cpp content.cpp
+add_library(main SHARED android_main.cpp controls.cpp padmap.cpp ui.cpp touch.cpp dpad_toggle_shortcut.cpp town.cpp third_party/imgui_backends/imgui_impl_sdlrenderer3.cpp perf_hint.c thread_place.c perfstats.cpp game_options.cpp settings_panel.cpp app_settings.cpp net_rooms.cpp net_lan.cpp game_keyboard.cpp gpu_driver.cpp content.cpp
             app_live.cpp crash_screen.cpp first_run.cpp shared_screens.cpp display_vsync.cpp present_pacing.cpp chat_app.cpp
             cache_clear.cpp verify_files.cpp diag.cpp frame_gen.cpp fsr1.cpp hunt_numbers.cpp hunt_bars.cpp quick_items.cpp unzip.c zipw.c
             weapon_tree_ui.cpp weapon_tree_panel.cpp second_screen.cpp)

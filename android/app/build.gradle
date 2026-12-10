@@ -30,8 +30,8 @@ android {
         combined {
             dimension "game"
             applicationId "com.mh4u.native"
-            versionCode 23
-            versionName "1.0.4-relink.3"
+            versionCode 28
+            versionName "1.6"
         }
         mh4u {
             dimension "game"

@@ -21,10 +21,12 @@
 #include "game_addr.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -60,16 +62,37 @@ struct Entry {
 struct Hide {
     u32 group, pane;  // name hashes
 };
+struct Data {
+    u32 blocks;
+    std::span<const Name> names;
+    std::span<const Place> defaults;
+    std::span<const u16> terms;
+    std::span<const Screen> screens;
+    std::span<const Entry> entries;
+    std::span<const Hide> hides;
+};
 }  // namespace Table
 }  // namespace Port::OneScreen
 
 #include "onescreen_table.h"
+#if __has_include("mh4g/onescreen_table.h")
+#include "mh4g/onescreen_table.h"
+#define MH4G_ONESCREEN_TABLE
+#endif
 
 namespace Port::OneScreen {
 
 namespace {
 
 using Table::Place;
+const Table::Data usa_table{Table::kBlockCount, Table::kNames, Table::kDefaults, Table::kTerms,
+                            Table::kScreens, Table::kEntries, Table::kHides};
+#ifdef MH4G_ONESCREEN_TABLE
+const Table::Data japanese_table{JapaneseTable::kBlockCount, JapaneseTable::kNames, JapaneseTable::kDefaults,
+                                 JapaneseTable::kTerms, JapaneseTable::kScreens, JapaneseTable::kEntries,
+                                 JapaneseTable::kHides};
+#endif
+const Table::Data* table = &usa_table;
 
 // Place flags (tools/onescreen_table.py)
 constexpr u8 F_TOP = 1, F_HIDDEN = 2, F_KEEP = 4, F_PRIORITY_SET = 8, F_PRIORITY_ADD = 16, F_COMPOSE = 32, F_BOTTOM = 64;
@@ -122,6 +145,34 @@ float F(RCtx* ctx, u32 a) {
     float f;
     std::memcpy(&f, &v, 4);
     return f;
+}
+
+void UndoLegacySaveLayout(RCtx* ctx, u32 group, Place& place) {
+#ifdef MH4G_ONESCREEN_TABLE
+    if (table != &japanese_table) return;
+    const u32 hash = rd32(ctx, group);
+    const u32 child_hash = hash == 0xab4fc26a ? 0xd36070f9  // ui803_continue: ui803_data1
+                         : hash == 0xddd60b95 ? 0x201286b0 : 0;  // ui803_convertmark: ui803_mark1
+    if (!child_hash || !(std::fabs(F(ctx, group + 0x28) - 108.2f) < 0.01f) ||
+        !(std::fabs(F(ctx, group + 0x2c) - 10.8f) < 0.01f)) return;
+    const u32 child = rd32(ctx, group + GROUP_FIRST_PANE);
+    if (!child || rd32(ctx, child) != child_hash ||
+        rd8(ctx, child + PANE_KIND) != (hash == 0xab4fc26a ? 1 : 0)) return;
+    const u32 data = rd32(ctx, child + PANE_DATA);
+    // Runtime null and sprite data have different position fields (verified on loaded JP resources).
+    const u32 position = hash == 0xab4fc26a ? 0 : 0x10;
+    const float x = hash == 0xab4fc26a ? 85.8f : -52.8f;
+    const float y = hash == 0xab4fc26a ? 67.2f : 58.8f;
+    if (!data || !(std::fabs(F(ctx, data + position) - x) < 0.01f) ||
+        !(std::fabs(F(ctx, data + position + 4) - y) < 0.01f)) return;
+    // The distributed MH4G resource MOD already scales these two groups by .6 and translates
+    // their roots by (108.2, 10.8). Undo that known geometry before the native arrangement,
+    // otherwise it shrinks and pushes the save cards off the left edge a second time. The
+    // original layout has roots at (0, 0), so it continues to use the generated table as-is.
+    place.scale /= 0.6f;
+    for (float& tx : place.tx) tx += place.scale * 108.2f;
+    place.ty += place.scale * 10.8f;
+#endif
 }
 void WF(RCtx* ctx, u32 a, float f) {
     u32 v;
@@ -201,15 +252,15 @@ std::unordered_set<u32> unmoved;  // groups once drawn unmoved (for the log)
 std::string unmoved_line;
 
 int NameIndex(u32 hash) {
-    const auto* begin = std::begin(Table::kNames);
-    const auto* end = std::end(Table::kNames);
-    const auto* it = std::lower_bound(begin, end, hash, [](const Table::Name& n, u32 h) { return n.hash < h; });
+    const auto begin = table->names.begin();
+    const auto end = table->names.end();
+    const auto it = std::lower_bound(begin, end, hash, [](const Table::Name& n, u32 h) { return n.hash < h; });
     return it != end && it->hash == hash ? static_cast<int>(it - begin) : -1;
 }
 
 bool Has(const std::vector<bool>& shown, u16 first, u16 count, bool all) {
     for (u16 i = 0; i < count; ++i) {
-        const bool on = shown[Table::kTerms[first + i]];
+        const bool on = shown[table->terms[first + i]];
         if (all && !on) return false;
         if (!all && on) return true;
     }
@@ -295,15 +346,15 @@ void ShowAgain(RCtx* ctx, u32 pane, const Hidden& h) {
 /// The panes of `group` the table hides while it is placed: hidden (each frame: the game may show one again).
 void HidePanes(RCtx* ctx, u32 group) {
     const u32 hash = rd32(ctx, group);
-    const auto* first = std::lower_bound(std::begin(Table::kHides), std::end(Table::kHides), hash,
+    const auto first = std::lower_bound(std::begin(table->hides), std::end(table->hides), hash,
                                          [](const Table::Hide& h, u32 g) { return h.group < g; });
-    if (first == std::end(Table::kHides) || first->group != hash) return;
+    if (first == std::end(table->hides) || first->group != hash) return;
     u32 stack[8];
     int depth = 0;
     u32 pane = rd32(ctx, group + GROUP_FIRST_PANE);
     for (int walked = 0; pane != 0 && walked < 4096; ++walked) {
         const u32 name = rd32(ctx, pane);
-        for (const auto* h = first; h != std::end(Table::kHides) && h->group == hash; ++h) {
+        for (auto h = first; h != table->hides.end() && h->group == hash; ++h) {
             if (h->pane != name) continue;
             u32 at = 0;
             const u32 bit = ShownBit(ctx, pane, &at);
@@ -392,6 +443,27 @@ void Cut(RCtx* ctx, u32 draw, bool cut) {
 
 }  // namespace
 
+void Reset(bool japanese) {
+    table = &usa_table;
+#ifdef MH4G_ONESCREEN_TABLE
+    if (japanese) table = &japanese_table;
+#endif
+    notes.clear();
+    moves.clear();
+    copies.clear();
+    cuts.clear();
+    hidden.clear();
+    unmoved.clear();
+    swap = {};
+    scissor = {};
+    was_on = false;
+    frames_on = 0;
+    last_screens.clear();
+    cut_logged = false;
+    cut_line.clear();
+    unmoved_line.clear();
+}
+
 std::string Frame(RCtx* ctx, bool on, bool wide) {
     copies.clear();  // (a new frame's: ScaleObject makes them with the mode off too)
     if (!on) {
@@ -413,12 +485,12 @@ std::string Frame(RCtx* ctx, bool on, bool wide) {
     std::string line;
     if (!was_on) {
         was_on = true;
-        line = fmt::format("one screen: on ({} groups placed by {} rules)", Table::kBlockCount, std::size(Table::kScreens));
+        line = fmt::format("one screen: on ({} groups placed by {} rules)", table->blocks, std::size(table->screens));
     }
     ++frames_on;
 
     // the names shown, and the pseudo names
-    std::vector<bool> shown(Table::kNameCount, false);
+    std::vector<bool> shown(table->names.size(), false);
     std::vector<std::pair<u32, int>> placed;  // (group, block)
     placed.reserve(256);
     for (u32 i = 0; i < count; ++i) {
@@ -427,7 +499,7 @@ std::string Frame(RCtx* ctx, bool on, bool wide) {
         const int n = NameIndex(rd32(ctx, group));
         if (n < 0) continue;
         if (rd32(ctx, group + GROUP_FLAGS) & GROUP_SHOWN) shown[n] = true;
-        if (Table::kNames[n].block != 0xFFFF) placed.emplace_back(group, Table::kNames[n].block);
+        if (table->names[n].block != 0xFFFF) placed.emplace_back(group, table->names[n].block);
     }
     if (const int n = NameIndex(PSEUDO_PROMPT); n >= 0) {
         shown[n] = rd8(ctx, PROMPT_OWNER + PROMPT_BOUND) != 0 && rd8(ctx, PROMPT_OWNER + PROMPT_KIND0) == 3 &&
@@ -453,8 +525,8 @@ std::string Frame(RCtx* ctx, bool on, bool wide) {
 
     // the screen in force on each channel: the first whose rule holds
     int chosen[kChannels] = {-1, -1, -1};
-    for (int s = 0; s < static_cast<int>(std::size(Table::kScreens)); ++s) {
-        const Table::Screen& sc = Table::kScreens[s];
+    for (int s = 0; s < static_cast<int>(std::size(table->screens)); ++s) {
+        const Table::Screen& sc = table->screens[s];
         if (sc.channel >= kChannels || chosen[sc.channel] >= 0) continue;
         if (Has(shown, sc.all_first, sc.all_count, true) &&
             (sc.any_count == 0 || Has(shown, sc.any_first, sc.any_count, false)) &&
@@ -475,11 +547,11 @@ std::string Frame(RCtx* ctx, bool on, bool wide) {
     }
 
     for (const auto& [group, block] : placed) {
-        Place place = Table::kDefaults[block];
+        Place place = table->defaults[block];
         for (int c = 0; c < kChannels; ++c) {
             if (chosen[c] < 0) continue;
-            const Table::Screen& sc = Table::kScreens[chosen[c]];
-            const Table::Entry* first = Table::kEntries + sc.entry_first;
+            const Table::Screen& sc = table->screens[chosen[c]];
+            const Table::Entry* first = table->entries.data() + sc.entry_first;
             const Table::Entry* last = first + sc.entry_count;
             const auto* it = std::lower_bound(first, last, block,
                                               [](const Table::Entry& e, int b) { return e.block < b; });
@@ -487,6 +559,7 @@ std::string Frame(RCtx* ctx, bool on, bool wide) {
                 place = it->place.flags & F_COMPOSE ? Compose(it->place, place) : it->place;
             }
         }
+        UndoLegacySaveLayout(ctx, group, place);
         Note& note = notes[group];
         if (const u32 hash = rd32(ctx, group); note.hash != hash) note = Note{hash};
         const u32 flags = rd32(ctx, group + GROUP_FLAGS);

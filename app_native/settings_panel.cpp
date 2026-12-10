@@ -184,6 +184,7 @@ const TouchButton TOUCH_BUTTONS[] = {
     {"menu_dpad", "Menu pad", true, 2},             {"item_arrows", "Item bar arrows", true, 0},
     {"menu_lr", "L and R in menus", true, 2},       {"dpad_menus", "D-pad in menus", false, 2},  // (the MHGU port's too)
     {"camera_right_half", "Camera on the right half only", false, 3},  // (1.0.2: Controls > Touch controls, S-CAM)
+    {"menu_swipe", "Swipe to navigate menus", false, 3},
 };
 constexpr int TB = sizeof TOUCH_BUTTONS / sizeof *TOUCH_BUTTONS;
 
@@ -464,9 +465,8 @@ struct State {
     std::string driver_note;
     bool driver_note_bad = false, failure_told = false;
     std::string remove_folder, remove_name, failure_text;
-    // the Mods and Cheats tabs: what the last import or removal came to; a code mod just added, whose switch waits for the
-    // code library's answer; the mod or the cheat to remove (its question)
-    std::string mods_note, cheats_note, try_code_mod;
+    // The last mod/cheat import or removal, and the item to remove.
+    std::string mods_note, cheats_note;
     bool mods_note_bad = false, cheats_note_bad = false;
     std::string remove_mod;
     size_t remove_cheat = 0;
@@ -539,7 +539,7 @@ bool g_started = false;  // (the FPS counter set from the saved options, once)
 }  // namespace
 extern "C" volatile uint64_t g_present_count;  // (android_main.cpp: the game's frames shown)
 namespace {
-std::string g_notice_en, g_notice_es;  // settings_panel_notice's, shown from g_notice_since (s; -1: none; -2: from
+std::string g_notice_en, g_notice_es, g_notice_zh;  // settings_panel_notice's, shown from g_notice_since (s; -1: none; -2: from
 double g_notice_since = -1;            // the game's first pictures: one told at the start would be gone before them)
 double g_notice_seconds = 8;           // (how long: settings_panel_notice's)
 
@@ -1129,7 +1129,7 @@ bool save() {
         ui_set_bottom_default(!is_on(d.single_screen));
         bool code_mod = false;  // (onescreen_code_mod's: a code mod on keeps them on the top screen, the row can't change)
         for (const auto& m : g_mod_info) code_mod |= m.on && m.code;
-        if (!code_mod) ui_set_one_screen(is_on(d.single_screen) && content_title() == kContentTitle);
+        if (!code_mod) ui_set_one_screen(is_on(d.single_screen) && content_has_native_single_screen(content_title()));
     }
     // the app's
     static const char* const LOW_END_KEYS[] = {"off", "on", "toaster", "brick"};
@@ -1254,7 +1254,7 @@ bool save() {
         app_live_ps1(d.ps1_filter, d.low_end == LOW_END_BRICK);  // (the renderer's part: the textures and the geometry)
     if (d.frame_gen != o.frame_gen) frame_gen_set_enabled(d.frame_gen), frame_gen_to_activity(d.frame_gen);
     if (d.text_outline != o.text_outline) app_live_text_outline(d.text_outline);
-    perfstats_set(d.stats, fps, spanish());
+    perfstats_set(d.stats, fps, language_for(d.language));
 #ifndef __ANDROID__
     pc_stats_apply();
 #endif
@@ -2945,8 +2945,8 @@ std::string mod_help(const mh4n::mods::Mod& m) {
     else
         text = say("It has nothing the game reads: no romfs and no exefs.", "No tiene nada que el juego lea: ni romfs ni exefs.");
     if (m.code)
-        text += " " + std::string(say("The code library must be made with it turned on (System › Game code › Build the game code), or the game won't start.",
-                                      "La librería de código tiene que hacerse con él activado (Sistema › Código del juego › Crear el código del juego), o el juego no arranca."));
+        text += " " + std::string(say("Code mods apply when the game starts, without rebuilding the code library.",
+                                      "Los mods de código se aplican al iniciar el juego, sin volver a crear la librería."));
     text += " " + std::string(say("A tap turns it on or off, moves it or removes it. Lower in the list wins where two mods change the same file. It loads when the game starts.",
                                   "Un toque lo activa o lo desactiva, lo mueve o lo quita. Más abajo en la lista gana donde dos mods cambian el mismo archivo. Se carga al iniciar el juego."));
     if (m.from_game_folder)
@@ -3007,7 +3007,7 @@ void program_mod_rows(std::vector<Row>& r, const std::vector<Draft::ModRow>& mod
         row.title = fmt("%s replaces the game's program", m.name.c_str());
         row.value = "?";
         row.ink = theme().warn;
-        row.help = tr("Mods like Heavenfall bring the whole program with their own code. Export your save before trying one (Your game, Export save): it can keep items and settings of the mod that the game without it doesn't read. Build the code library again with every new version of the mod or when you change its installer's options. Keep the app's cheats off with it. Its own frame-rate, aspect-ratio and single-screen options can clash with the port's.");
+        row.help = tr("Mods like Heavenfall bring the whole program with their own code. Export your save before trying one (Your game, Export save): it can keep items and settings of the mod that the game without it doesn't read. Code mods apply at startup without rebuilding the code library; they must match the selected game version. Keep the app's cheats off with it. Its own frame-rate, aspect-ratio and single-screen options can clash with the port's.");
         row.enabled = true;
         row.activate = []() {};
         r.push_back(std::move(row));
@@ -3022,30 +3022,10 @@ void mods_rows(std::vector<Row>& r) {
             s.mods_note_bad = !in.ok;
             if (in.ok) {
                 reload_mods();
-                s.mods_note = in.code ? fmt("Added: %s. It changes the game's code: checking the code library...", in.name.c_str())
-                                      : fmt("Added: %s. It is on, and loads when the game starts again.", in.name.c_str());
-                if (in.code) s.try_code_mod = in.name;
+                s.mods_note = fmt("Added: %s. Loads at the next game start when enabled.", in.name.c_str());
                 focus("mod." + in.name);
             } else
                 s.mods_note = import_problem(in);
-        }
-    }
-    if (!s.try_code_mod.empty()) {  // (a code mod just added starts off; on if the code library was made with it)
-        std::vector<Draft::ModRow> rows = c.mods;
-        for (auto& m : rows)
-            if (m.name == s.try_code_mod) m.on = true;
-        const ContentCodeCheck check = content_code_check(draft_mods(rows));
-        if (!check.busy) {
-            const std::string name = s.try_code_mod;
-            s.try_code_mod.clear();
-            if (check.known && check.matches) {
-                c.mods = rows;
-                s.mods_note = fmt("Added: %s. The code library was made with it, so it is on: save, then restart the game.", name.c_str());
-                s.mods_note_bad = false;
-            } else {
-                s.mods_note = fmt("Added: %s, off. It changes the game's code and the code library was not made with it: make the library again with this mod (System › Game code › Build the game code) before turning it on, or the game won't start.", name.c_str());
-                s.mods_note_bad = true;
-            }
         }
     }
     action(r, "mods.add", tr("Add a mod"), []() { content_mods_import(false); }, true, "ModImport");  // (1.0.2: MHGU's name; a .zip)
@@ -3152,8 +3132,8 @@ void mods_rows(std::vector<Row>& r) {
         } else {
             row.value = tr("Doesn't match");
             row.ink = theme().warn;
-            row.help = say("With the code mods turned on here, the game's code is not the code your library was made from: the game won't start. Make the library again with the same code mods on (System › Game code › Build the game code, on this phone; or the guide's tool on a PC), or turn them back as they were.",
-                           "Con los mods de código activados aquí, el código del juego no es el código con que se hizo tu librería: el juego no arranca. Haz la librería de nuevo con los mismos mods de código activados (Sistema › Código del juego › Crear el código del juego, en este teléfono; o la herramienta de la guía en una PC), o déjalos como estaban.");
+            row.help = say("These mods could not be validated with this game and code library. Check the game version, mod files and matching library. Compatible code mods apply at startup without rebuilding.",
+                           "No se pudieron validar estos mods con el juego y la librería. Revisa la versión del juego, los archivos del mod y la librería correspondiente. Los mods compatibles se aplican al iniciar sin volver a crearla.");
         }
         r.push_back(std::move(row));
     }
@@ -3164,35 +3144,6 @@ void mods_rows(std::vector<Row>& r) {
         r.back().help = say("Mods load when the game starts: this closes the game and opens it again. Save your hunt in the game first.",
                             "Los mods se cargan al iniciar el juego: esto cierra el juego y lo abre de nuevo. Guarda antes tu cacería en el juego.");
     }
-}
-
-// S41: a cheat that writes into the game's code - which the port runs recompiled, so the cheat does nothing - made a code
-// mod (content_cheat_to_code_mod): built into the code library with the mod on, its change is in the game's code. Its row
-// is a menu: on / off, and Make a code mod; the outcome in the page's note.
-void cheat_code_mod_menu(Row& row, size_t i, bool on) {
-    Row copy = row;
-    row.menu = true;
-    row.activate = [copy, i, on]() {
-        choices(copy, {tr(on ? "Turn off" : "Turn on"), tr("Make a code mod")}, -1, [i](int v) {
-            if (v == 0) {
-                if (i < s.draft.cheats.size()) s.draft.cheats[i] = !s.draft.cheats[i];
-                return;
-            }
-            std::string name, why;
-            if (content_cheat_to_code_mod(i, &name, &why)) {
-                reload_mods();  // (the Mods page lists it at once, off)
-                s.cheats_note_bad = false;
-                s.cheats_note = fmt("Made the code mod \"%s\". Turn it on in Mods and make your code library again with it on: the game won't start with it on until then. Changes of the cheat outside the code still need the cheat on.",
-                                    name.c_str());
-                return;
-            }
-            s.cheats_note_bad = true;
-            s.cheats_note = why == "conditional" ? tr("It changes the code only while something holds (a button, a value of the game): that can't be built into the code library.")
-                          : why == "loaded_offset" ? tr("It finds where to write while the game runs (a pointer): that can't be built into the code library.")
-                          : why == "register" ? tr("It writes values it reads while the game runs: that can't be built into the code library.")
-                                              : fmt("It could not be made a code mod (%s).", why.c_str());
-        });
-    };
 }
 
 void cheat_rows(std::vector<Row>& r) {
@@ -3217,8 +3168,8 @@ void cheat_rows(std::vector<Row>& r) {
     }
     header(r, "cheats.head", tr("Cheats"));
     if (list.empty())
-        note(r, "cheats.none", say("No cheats yet. Add cheats takes a .txt of cheats for MH4U USA 1.3.0 in the format of Azahar and Citra.",
-                                   "Todavía no hay trucos. Agregar trucos toma un .txt de trucos para MH4U de EE. UU. 1.3.0 en el formato de Azahar y Citra."),
+        note(r, "cheats.none", say("No cheats yet. Add a .txt in Azahar or Citra format for the selected game and update version.",
+                                   "Todavía no hay trucos. Agrega un .txt en formato de Azahar o Citra para el juego y la versión de actualización seleccionados."),
              touch_look().dim);
     for (size_t i = 0; i < list.size() && i < c.cheats.size(); i++) {
         const ContentCheat& cheat = list[i];
@@ -3234,18 +3185,17 @@ void cheat_rows(std::vector<Row>& r) {
         row.help = notes.empty() ? say("A cheat: it acts from the game's next frame once saved.", "Un truco: actúa desde el próximo cuadro del juego al guardar.")
                                  : notes;
         if (cheat.touches_code)
-            row.help += " " + std::string(tr("It writes into the game's code, which this port runs translated ahead of time: as a cheat it does nothing. Select it and choose Make a code mod, then turn that mod on in Mods and make your code library again with it: the change is then in the game's code."));
+            row.help += " " + std::string(say("Once saved, it changes game instructions when its conditions are met, without rebuilding the code library. Turning it off stops future writes; it does not restore earlier changes.",
+                                               "Al guardar, cambia instrucciones cuando se cumplen sus condiciones, sin volver a crear la librería de código. Desactivarlo detiene futuras escrituras; no restaura cambios anteriores."));
         if (cheat.invalid_lines)
             row.help += " " + fmt(say("%d of its lines are not codes and do nothing.", "%d de sus líneas no son códigos y no hacen nada."),
                                   (int)cheat.invalid_lines);
-        if (cheat.touches_code) row.ink = touch_look().dim;
         row.adjust = [i](int d) {
             if (i < s.draft.cheats.size()) s.draft.cheats[i] = d > 0;
         };
         row.activate = [i]() {
             if (i < s.draft.cheats.size()) s.draft.cheats[i] = !s.draft.cheats[i];
         };
-        if (cheat.touches_code) cheat_code_mod_menu(row, i, on);
         r.push_back(std::move(row));
     }
     action(r, "cheats.remove", tr("Remove a cheat"),
@@ -4290,6 +4240,7 @@ void verify_rows(std::vector<Row>& r) {
 
 // System > Your game (the MHGU port's same rows)
 void rows_system_game_10(std::vector<Row>& r) {
+    action(r, "game.switch", tr("Switch game"), []() { app_call_activity("showGameSelection"); }, true, "switch");
     action(r, "game.folder", tr("Game folder"), []() { app_call_activity("showGameFolder"); }, true, "folder");
     action(r, "game.verify", tr("Verify game files"), []() { verify_open(); }, true, "verify");
     r.back().value = verify_value(verify_files_state());
@@ -4334,6 +4285,7 @@ void credits_10_rows(std::vector<Row>& r) {
 void rows_about_10(std::vector<Row>& r) {
     header(r, "about.head", std::string(app_display_name()) + " " + app_version());
     note(r, "about.by", tr("Made by khorne-hub. Free and open source, under the GPL-3.0 with additional terms."));
+    note(r, "about.modified", tr("Modified by faltflish."));
     note(r, "about.site", std::string(tr("Official download:")) + " github.com/khorne-hub/4u-native");
     note(r, "about.base", tr("Based on MH4UltimateDC by CompaLarios18, with parts from Azahar and Citra."));
     note(r, "about.mod", tr("The single-screen mod is by jM5557."));
@@ -4559,9 +4511,21 @@ void pad_map_rows(std::vector<Row>& r) {
 int s_profile = 1;        // the slot View::ProfileSlot shows
 std::string s_prof_arm;   // the row tapped once that a second tap confirms ("" none)
 std::string s_prof_said;  // what the last action did (a note under the rows)
+const char* profile_weapon_name(int n) {
+    switch (n) {
+    case 0: return tr("Great Sword"); case 1: return tr("Sword & Shield"); case 2: return tr("Hammer");
+    case 3: return tr("Lance"); case 4: return tr("Heavy Bowgun"); case 7: return tr("Long Sword");
+    case 8: return tr("Switch Axe"); case 9: return tr("Gunlance"); case 10: return tr("Bow");
+    case 11: return tr("Dual Blades"); case 12: return tr("Hunting Horn"); case 13: return tr("Insect Glaive");
+    case 14: return tr("Charge Blade"); default: return tr("Unknown weapon");
+    }
+}
 std::string profile_what(int n) {
     int kind = touch_profile_kind(n);
-    std::string t = tr(kind < 0 ? "Empty" : "Ours");
+    std::string t = kind < 0 ? std::string(tr("Empty")) : touch_profile_name(n);
+    if (t.empty()) t = tr("Ours");
+    const int weapon = touch_profile_weapon(n);
+    if (weapon >= 0) t += "  ·  " + std::string(profile_weapon_name(weapon));
     if (n == touch_profile_active()) t += std::string("  \xC2\xB7  ") + tr("In use");
     return t;
 }
@@ -4577,12 +4541,22 @@ void control_profile_row(std::vector<Row>& r) {
         push(View::Profiles, "pf.1");
     });
     int n = touch_profile_active();
-    r.back().value = fmt("Profile %d: ours", n);
+    r.back().value = profile_what(n);
     r.back().help = tr("Play with this profile's layout from now on.");
 }
 void profile_rows(std::vector<Row>& r) {
+    {
+        const bool on = touch_profile_auto_switch();
+        Row row;
+        row.id = "pf.auto", row.title = tr("Auto switch by weapon"), row.value = tr(on ? "On" : "Off");
+        row.toggle = on ? 1 : 0;
+        row.adjust = [](int d) { touch_profile_auto_switch_set(d > 0); };
+        row.activate = []() { touch_profile_auto_switch_set(!touch_profile_auto_switch()); };
+        r.push_back(std::move(row));
+        r.back().help = tr("Uses the layout bound to the equipped weapon in a quest. If none is bound, the current layout stays in use.");
+    }
     for (int n = 1; n <= 10; n++) {
-        action(r, "pf." + std::to_string(n), fmt("Profile %d", n), [n]() {
+        action(r, "pf." + std::to_string(n), touch_profile_name(n).empty() ? fmt("Profile %d", n) : touch_profile_name(n), [n]() {
             s_profile = n, s_prof_arm.clear(), s_prof_said.clear();
             push(View::ProfileSlot, "ps.use");
         });
@@ -4598,6 +4572,31 @@ void profile_slot_rows(std::vector<Row>& r, bool* open) {
     int n = s_profile, active = touch_profile_active(), kind = touch_profile_kind(n);
     bool used = kind >= 0, in_use = n == active;
     note(r, "ps.what", profile_what(n));
+    action(r, "ps.rename", tr("Rename"), [n]() {
+        const std::string initial = touch_profile_name(n).empty() ? fmt("Profile %d", n) : touch_profile_name(n);
+        open_keyboard(tr("Profile name"), initial, KB_ANY, 63, tr("Type a name for this layout."),
+                      [n](const std::string& typed, std::string& error) {
+                          if (typed.empty()) { error = tr("Enter a name for this profile."); return false; }
+                          if (!touch_profile_rename(n, typed)) { error = tr("The name is too long or could not be saved."); return false; }
+                          s_prof_said = tr("Profile renamed");
+                          return true;
+                      });
+    }, used);
+    r.back().arrow = false;
+    int weapon = touch_profile_weapon(n);
+    action(r, "ps.bind", tr(weapon >= 0 ? "Rebind to current weapon" : "Bind to current weapon"), [n]() {
+        s_prof_said = tr(touch_profile_bind_current_weapon(n) ? "Weapon layout bound" : "Enter a quest with a known weapon first.");
+    });
+    r.back().arrow = false;
+    r.back().enabled = touch_profile_current_weapon() >= 0;
+    r.back().help = weapon >= 0 ? fmt("Bound to %s", profile_weapon_name(weapon))
+                                 : tr("Binds this layout to the weapon you have equipped in a quest.");
+    if (weapon >= 0) {
+        action(r, "ps.unbind", tr("Remove weapon binding"), [n]() {
+            s_prof_said = tr(touch_profile_unbind_weapon(n) ? "Weapon binding removed" : "It couldn't be done. Is the save folder there?");
+        });
+        r.back().arrow = false;
+    }
     // (an action that replaces or empties a slot: a first tap arms it, its title says to tap again)
     auto armed = [&r](const char* id, const char* title, const char* again, bool ask, std::function<bool()> fn, const char* done) {
         bool on = s_prof_arm == id;
@@ -4660,17 +4659,23 @@ void profile_slot_rows(std::vector<Row>& r, bool* open) {
 // The layout group's places on the menu (MENU.md 3.1): the profiles' link on Controls, the floating stick and the
 // pictures on Touch controls
 MENU_ENTRY("controls", 20, control_profile_row);
-void rows_controls_touch_60(std::vector<Row>& r) {
-    int i = 0;
-    while (i < TB - 1 && strcmp(TOUCH_BUTTONS[i].key, "floating_stick") != 0) i++;
+int touch_button_index(const char* key) {
+    for (int i = 0; i < TB; i++) if (!strcmp(TOUCH_BUTTONS[i].key, key)) return i;
+    return -1;
+}
+void touch_button_row(std::vector<Row>& rows, const char* id, const char* key) {
+    const int i = touch_button_index(key);
+    if (i < 0) return;
+    const bool on = s.draft.show[i] != 0;
     Row row;
-    bool on = s.draft.show[i] != 0;
-    row.id = "touch.float", row.title = tr(TOUCH_BUTTONS[i].title), row.key = "show_floating_stick";
-    row.value = tr(on ? "On" : "Off");
-    row.toggle = on;
+    row.id = id, row.title = tr(TOUCH_BUTTONS[i].title), row.key = std::string("show_") + key;
+    row.value = tr(on ? "On" : "Off"), row.toggle = on;
     row.adjust = [i](int d) { s.draft.show[i] = d > 0; };
     row.activate = [i]() { s.draft.show[i] = !s.draft.show[i]; };
-    r.push_back(std::move(row));
+    rows.push_back(std::move(row));
+}
+void rows_controls_touch_60(std::vector<Row>& r) {
+    touch_button_row(r, "touch.float", "floating_stick");
 }
 void reset_controls_touch_60() {
     Draft f = defaults();
@@ -4678,20 +4683,17 @@ void reset_controls_touch_60() {
         if (TOUCH_BUTTONS[i].group == 3) s.draft.show[i] = f.show[i];
 }
 MENU_ENTRY("controls/touch", 60, rows_controls_touch_60, reset_controls_touch_60);
-// (1.0.2, S-CAM, the MHGU port's too) a drag turns the camera only from the screen's right half, off by default
-void rows_controls_touch_62(std::vector<Row>& r) {
-    int i = 0;
-    while (i < TB - 1 && strcmp(TOUCH_BUTTONS[i].key, "camera_right_half") != 0) i++;
-    Row row;
-    bool on = s.draft.show[i] != 0;
-    row.id = "touch.camright", row.title = tr(TOUCH_BUTTONS[i].title), row.key = "show_camera_right_half";
-    row.value = tr(on ? "On" : "Off");
-    row.toggle = on;
-    row.adjust = [i](int d) { s.draft.show[i] = d > 0; };
-    row.activate = [i]() { s.draft.show[i] = !s.draft.show[i]; };
-    r.push_back(std::move(row));
+void rows_controls_touch_62(std::vector<Row>& r) { touch_button_row(r, "touch.dpad", "dpad"); }
+void reset_controls_touch_62() {
+    const int i = touch_button_index("dpad");
+    if (i >= 0) s.draft.show[i] = TOUCH_BUTTONS[i].on;
 }
-MENU_ENTRY("controls/touch", 62, rows_controls_touch_62);
+MENU_ENTRY("controls/touch", 62, rows_controls_touch_62, reset_controls_touch_62);
+void rows_controls_touch_63(std::vector<Row>& r) { touch_button_row(r, "touch.menuswipe", "menu_swipe"); }
+MENU_ENTRY("controls/touch", 63, rows_controls_touch_63);
+// (1.0.2, S-CAM, the MHGU port's too) a drag turns the camera only from the screen's right half, off by default
+void rows_controls_touch_64(std::vector<Row>& r) { touch_button_row(r, "touch.camright", "camera_right_half"); }
+MENU_ENTRY("controls/touch", 64, rows_controls_touch_64);
 MENU_ENTRY("controls/touch", 70, button_images_row);
 int s_combo = 0;  // the combined button View::ComboEdit shows
 // (1.0.2) How many combined buttons the lists show: the first six, then up to one empty one after the last one used (with
@@ -5251,8 +5253,10 @@ const Help HELP[] = {
      "Un botón propio del port, no del juego: un toque fija la cámara en el monstruo y la sigue girando hacia él; otro toque la suelta. El botón de objetivo cambia el monstruo. Se ilumina mientras está fijado, y aparece mientras Fijar objetivo está activado en Controles."},
     {"show_weapon_tree", "The port's own button, in the Smithy while it shows a weapon (Forge, Upgrade): a tap opens that weapon's tree, with what you have and wear, the weapons before it and the next ones as ?. The right stick's click opens it too. Move it or make it bigger with Customize controls and HUD.",
      "Un botón propio del port, en la herrería mientras muestra un arma (Forjar, Mejorar): un toque abre el árbol de esa arma, con las que tienes y la equipada, las anteriores y las siguientes como ?. El clic de la palanca derecha también lo abre. Muévelo o agrándalo con Personalizar controles y HUD."},  // (1.0.2, the MHGU port's ShowWeaponTree)
-    {"show_floating_stick", "On: the movement stick comes to where your thumb lands near it, and goes back to its place when you lift it. Off: it stays where it is.",
-     "Activado: la palanca de movimiento aparece donde apoyas el pulgar cerca de ella, y vuelve a su lugar al levantarlo. Desactivado: se queda donde está."},
+    {"show_floating_stick", "On: the movement stick stays hidden at rest and appears under your thumb when you touch near its fixed place; it hides again when you lift. Off: it stays visible at its fixed place.",
+     "Activado: la palanca de movimiento permanece oculta en reposo y aparece bajo el pulgar al tocar cerca de su lugar fijo; vuelve a ocultarse al levantarlo. Desactivado: permanece visible en su lugar fijo."},
+    {"show_menu_swipe", "On: swipe an empty part of the screen to move menus and shop lists; swiping the item bar scrolls it at a steady pace. Empty-area swipes send direction buttons instead of turning the camera. Off: empty-area drags turn the camera; the item bar still scrolls.",
+     "Activado: desliza sobre una zona vacía para mover los menús y las listas de las tiendas; desliza la barra de objetos para recorrerla a velocidad constante. Los deslizamientos en zonas vacías envían direcciones en vez de girar la cámara. Desactivado: esos arrastres giran la cámara; la barra de objetos sigue desplazándose."},
     {"show_stick_run", "On: push the movement stick past its edge to run, as before. Slide it up onto the small circle with a padlock that shows above it, which lights up, and lift your thumb there: the run locks and the hunter keeps running forward (steer with the camera), until you touch the stick or the circle again, draw the weapon or open a menu. Off: the stick only walks, and a Run button shows above the attacks instead: it runs while held.",
      "Activado: empuja la palanca de movimiento más allá de su borde para correr, como siempre. Deslízala hacia arriba hasta el círculo chico con un candado que aparece encima, que se ilumina, y levanta el pulgar ahí: la carrera se fija y el cazador sigue corriendo hacia adelante (giras con la cámara), hasta que vuelvas a tocar la palanca o el círculo, desenvaines o abras un menú. Desactivado: la palanca solo camina, y aparece un botón Correr sobre los ataques: corre mientras lo mantienes."},
     {"show_guard_slide", "With Slide between buttons off: with the weapon out, a thumb that lands on Guard and slides onto the attacks keeps guarding (R held), for the moves that need R and an attack together, like a lance's counter or a shield's thrust. Off: the slide lets go of R. With Slide between buttons on, every slide keeps both.",
@@ -5325,8 +5329,8 @@ const Help HELP[] = {
      "De dónde se leen los archivos del juego. Una carpeta nueva se usa la próxima vez que abras el juego."},
     {"verify", "Reads every game file and compares it with the version the port needs: says what is missing, cut short, changed or from another version, and what to do. It can take a few minutes; it changes and downloads nothing.",
      "Lee todos los archivos del juego y los compara con la versión que el port necesita: dice qué falta, qué está cortado, qué cambió o es de otra versión, y qué hacer. Puede tardar unos minutos; no cambia ni descarga nada."},
-    {"build", "Makes the game's code library on this phone, from your own game and update in the game folder, with the code mod you choose (the single-screen mod, for one). No PC needed. The first time it downloads the tools (about 100 MB). It takes 15 minutes to 2 hours and goes on in the background; the game starts again to use it.",
-     "Crea la librería de código del juego en este teléfono, desde tu propio juego y su actualización de la carpeta del juego, con el mod de código que elijas (el de una sola pantalla, por ejemplo). Sin PC. La primera vez descarga las herramientas (unos 100 MB). Tarda de 15 minutos a 2 horas y sigue en segundo plano; el juego se reinicia para usarla."},
+    {"build", "Makes the game's base code library on this phone, from your own game and update in the game folder. Code mods apply at startup without rebuilding this library. No PC needed. The first time it downloads the tools (about 100 MB). It takes 15 minutes to 2 hours and goes on in the background; the game starts again to use it.",
+     "Crea la librería base en este teléfono, desde tu juego y su actualización. Los mods se aplican al iniciar sin volver a crearla. Sin PC. La primera vez descarga las herramientas (unos 100 MB). Tarda de 15 minutos a 2 horas y sigue en segundo plano; el juego se reinicia para usarla."},
     {"log", "Sends the game's log to the app you choose, for whoever is helping you with a problem.",
      "Envía el registro del juego a la app que elijas, para quien te esté ayudando con un problema."},
     {"licenses", "The licenses of the software this app is made with, and this app's own with its additional terms.",
@@ -5340,8 +5344,8 @@ const Help HELP[] = {
      "Agrega un mod desde su .zip: un mod para MH4U de EE. UU., con una carpeta romfs, una carpeta exefs o las dos, o con la estructura de los emuladores de 3DS, con una carpeta 0004000000126300. Se copia dentro de la app: después puedes borrar el .zip."},
     {"ModFolderImport", "Adds a mod from its folder, unpacked: the folder with romfs and exefs in it, or the one that holds 0004000000126300. It is copied into the app.",
      "Agrega un mod desde su carpeta, ya descomprimida: la que tiene romfs y exefs adentro, o la que contiene 0004000000126300. Se copia dentro de la app."},
-    {"CodeLibrary", "A mod with an exefs folder changes the game's code, and this port runs that code translated ahead of time: your code library has to be made with the same code mods turned on (System › Game code › Build the game code, on this phone; or the guide's tool on a PC). If they don't match, the game won't start.",
-     "Un mod con carpeta exefs cambia el código del juego, y este port ejecuta ese código traducido de antemano: tu librería de código tiene que hacerse con los mismos mods de código activados (Sistema › Código del juego › Crear el código del juego, en este teléfono; o la herramienta de la guía en una PC). Si no coinciden, el juego no arranca."},
+    {"CodeLibrary", "Code mods are applied when the game starts. Changed instructions run directly, without rebuilding the game code library. The mods and library must match the selected game and update.",
+     "Los mods de código se aplican al iniciar el juego. Las instrucciones modificadas se ejecutan sin volver a crear la librería. Los mods y la librería deben corresponder al juego y su actualización."},
     {"ModConflicts", "Mods that change the same game files: where both are on, the one lower in the list is used. Select it to see each pair and choose which mod is used.",
      "Mods que cambian los mismos archivos del juego: donde los dos están activados, se usa el de más abajo en la lista. Selecciónalo para ver cada par y elegir qué mod se usa."},
     {"ModSuggest", "Orders the mods that change the same files from the biggest to the smallest, so a small tweak wins over a large overhaul. The others keep their places.",
@@ -6875,7 +6879,7 @@ void touch_panel(bool* open) {
 void start() {  // (the saved options that act outside the menu: the FPS counter, the room's notices, the colours)
     g_started = true;
     float fps = std::max(1.f, (float)std::atof(game_option_get("fps", "30").c_str()));
-    perfstats_set(app_setting_bool("Graphics", "FpsCounter", false), fps, settings_spanish());
+    perfstats_set(app_setting_bool("Graphics", "FpsCounter", false), fps, settings_language());
     list_older_lobby();
     s.draft = s.saved = load();
 }
@@ -6944,22 +6948,21 @@ float app_notice(float y) {
         return y;
     }
     const float a = (float)std::clamp((kShown - shown) / kFade, 0.0, 1.0);
-    return notice_plate(y, a, "", en_es(g_notice_en.c_str(), g_notice_es.c_str()), theme().warn, 0);
+    const char* text = language() == SettingsLanguage::SimplifiedChinese && !g_notice_zh.empty()
+                           ? g_notice_zh.c_str() : en_es(g_notice_en.c_str(), g_notice_es.c_str());
+    return notice_plate(y, a, "", text, theme().warn, 0);
 }
 
 // The room's lines that came while the menu is closed, over the game for a few seconds: at the top, in the middle
 // (under the FPS counter and a driver's failure), each a small plate as the counter's, the newest at the bottom
 // ---------------------------------------------------------------- the credits
-// Shown over the game for a few seconds when the app opens (again from Credits & Licenses): who made it and where the
-// official one is, so a copy passed around elsewhere still says so (ADDITIONAL-TERMS: these lines must stay)
+// A brief banner when the app opens (and from Credits & Licenses): who made it and where the official one is, so a copy
+// passed around elsewhere still says so (ADDITIONAL-TERMS: these lines must stay)
 double g_credits_at = -1;
 bool g_credits_asked = false;  // (Show the credits: over the menu too)
-// A tap closes them (1.0.1, a player's suggestion: "disappear after touching the screen"; MHGU for Android's the same): a
-// finger put on the screen (settings_panel_thanks_event, the first to see each event: credits_tap) once they are in
-// (kCreditsArm: a finger already down as they opened puts none) fades them out in kCreditsOut instead of their 8 seconds.
-// The tap still goes where it went before (they never took input); they still show at every start and from Credits &
-// Licenses
-constexpr double kCreditsShown = 8, kCreditsArm = .4, kCreditsOut = .25;
+// A tap dismisses the banner after kCreditsArm; it never takes game input.
+// Keep the required attribution visible briefly without blocking the game.
+constexpr double kCreditsShown = 1.8, kCreditsArm = .2, kCreditsOut = .25;
 double g_credits_shown = kCreditsShown;  // (how long they stay this time: less once a tap closed them)
 std::atomic<bool> g_credits_tap{false};
 void credits_show() {
@@ -6978,82 +6981,44 @@ void credits_tapped(double now) {
     std::fprintf(stderr, "[Info] App: the credits were closed by a tap after %.1f s\n", t);
 }
 void draw_credits() {
-    constexpr double kIn = .4;
     const double now = SDL_GetTicks() / 1000.0;
     if (g_credits_at < 0) g_credits_at = now;
     credits_tapped(now);
-    const double kShown = g_credits_shown, kFade = kShown < kCreditsShown ? kCreditsOut : .9;
     const double t = now - g_credits_at;
-    if (t > kShown) return;
-    const float a = (float)std::clamp(std::min(t / kIn, (kShown - t) / kFade), 0.0, 1.0);
+    if (t > g_credits_shown) return;
+    const float a = (float)std::clamp(std::min(t / .25, (g_credits_shown - t) / kCreditsOut), 0.0, 1.0);
     ImGuiViewport* vp = ImGui::GetMainViewport();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
-    const Look k = touch_look();
-    const Theme& th = theme();
     ImFont* font = ImGui::GetFont();
-    ImFont* tf = title_font();
-    const char* title = app_display_name();
     const std::string lines[] = {
-        std::string(tr("Version")) + " " + app_version() + "  \xC2\xB7  " + tr("by") + " khorne-hub",
-        tr("Free and open source (GPL-3.0)"),
-        std::string(tr("Official download:")) + " github.com/khorne-hub/4u-native",
-        tr("Based on MH4UltimateDC by CompaLarios18"),
+        std::string(app_display_name()) + " " + app_version() + "  ·  " + tr("by") + " khorne-hub",
+        tr("Modified by faltflish."),
+        "github.com/khorne-hub/4u-native",
     };
-    const char* warns[] = {tr("Only the links khorne-hub gives are official."),
-                           tr("Got it elsewhere, paid for it or it has ads? It is not the official one.")};
-    // (sized to the screen's height, smaller when it doesn't fit its width)
-    float f = std::floor(std::clamp(vp->Size.y * .034f, 12.f, 44.f)), w = 0;
-    for (int pass = 0; pass < 2; pass++) {
-        w = tf->CalcTextSizeA(std::floor(f * 1.5f), FLT_MAX, 0, title).x;
-        for (const std::string& l : lines) w = std::max(w, font->CalcTextSizeA(f, FLT_MAX, 0, l.c_str()).x);
-        for (const char* l : warns) w = std::max(w, font->CalcTextSizeA(std::floor(f * .85f), FLT_MAX, 0, l).x);
-        const float room = vp->Size.x * .9f - f * 2.6f;
-        if (w <= room) break;
-        f = std::floor(f * room / w);
-    }
-    const float tsz = std::floor(f * 1.5f), small = std::floor(f * .85f), gap = std::floor(f * .4f), pad = std::floor(f * 1.3f);
-    const float line = std::max(1.f, std::floor(f * .09f));
-    const float h = tsz + gap * 3 + 4 * (f + gap) + gap + small * 2 + gap * .5f;
-    const ImVec2 c(vp->Pos.x + vp->Size.x * .5f, vp->Pos.y + vp->Size.y * .5f);
-    const ImRect box(ImVec2(std::floor(c.x - w * .5f - pad), std::floor(c.y - h * .5f - pad)),
-                     ImVec2(std::floor(c.x + w * .5f + pad), std::floor(c.y + h * .5f + pad)));
-    // (the game's window: a wine-dark panel, a bronze edge, a gold rule inside and gold studs on its corners)
-    dl->AddRectFilled(ImVec2(box.Min.x + line * 2, box.Min.y + line * 2), ImVec2(box.Max.x + line * 2, box.Max.y + line * 2),
-                      fade(IM_COL32(0, 0, 0, 140), a));
-    dl->AddRectFilled(box.Min, box.Max, fade(th.game ? IM_COL32(50, 25, 24, 246) : th.panel, a));
-    dl->AddRect(box.Min, box.Max, fade(k.edge, a), 0, line * 1.6f);
-    const float in = line * 3.2f;
-    dl->AddRect(ImVec2(box.Min.x + in, box.Min.y + in), ImVec2(box.Max.x - in, box.Max.y - in), fade(k.rule, a * .75f), 0, line * .7f);
-    for (ImVec2 p : {box.Min, ImVec2(box.Max.x, box.Min.y), ImVec2(box.Min.x, box.Max.y), box.Max}) diamond(dl, p, line * 2.6f, fade(k.rule, a));
-    float y = box.Min.y + pad;
-    ImVec2 ts = tf->CalcTextSizeA(tsz, FLT_MAX, 0, title);
-    shadow_text(dl, tf, tsz, ImVec2(std::floor(c.x - ts.x * .5f), y), fade(th.accent_bright, a), title);
-    y += tsz + gap * 1.5f;
-    {  // (a gold rule with a diamond in its middle, as under the menu's tabs)
-        const float half = std::min(w * .5f, f * 9);
-        dl->AddLine(ImVec2(c.x - half, y), ImVec2(c.x - f * .6f, y), fade(k.rule, a * .6f), line * .7f);
-        dl->AddLine(ImVec2(c.x + f * .6f, y), ImVec2(c.x + half, y), fade(k.rule, a * .6f), line * .7f);
-        diamond(dl, ImVec2(c.x, y), f * .3f, fade(k.rule, a * .9f));
-        diamond(dl, ImVec2(c.x, y), f * .13f, fade(k.band, a));
-    }
-    y += gap * 1.5f;
-    for (int i = 0; i < 4; i++) {
-        ImVec2 ls = font->CalcTextSizeA(f, FLT_MAX, 0, lines[i].c_str());
-        shadow_text(dl, f, ImVec2(std::floor(c.x - ls.x * .5f), y), fade(i == 2 ? th.accent : th.text, a), lines[i].c_str());
-        y += f + gap;
-    }
-    y += gap;
-    for (const char* l : warns) {
-        ImVec2 ws = font->CalcTextSizeA(small, FLT_MAX, 0, l);
-        shadow_text(dl, small, ImVec2(std::floor(c.x - ws.x * .5f), y), fade(th.text_dim, a), l);
-        y += small + gap * .5f;
+    float size = std::floor(std::clamp(vp->Size.y * .018f, 10.f, 18.f));
+    float width = 0;
+    for (const std::string& line : lines) width = std::max(width, font->CalcTextSizeA(size, FLT_MAX, 0, line.c_str()).x);
+    const float room = vp->Size.x * .92f - size * 1.5f;
+    if (width > room) size = std::floor(size * room / width);
+    width = 0;
+    for (const std::string& line : lines) width = std::max(width, font->CalcTextSizeA(size, FLT_MAX, 0, line.c_str()).x);
+    const float pad = size * .7f, gap = size * .2f, h = size * 3 + gap * 2 + pad * 2;
+    const ImVec2 c(vp->Pos.x + vp->Size.x * .5f, vp->Pos.y + h * .5f + size * .4f);
+    const ImVec2 lo(std::floor(c.x - width * .5f - pad), std::floor(c.y - h * .5f));
+    const ImVec2 hi(std::floor(c.x + width * .5f + pad), std::floor(c.y + h * .5f));
+    dl->AddRectFilled(lo, hi, fade(IM_COL32(20, 16, 16, 185), a), pad * .4f);
+    float y = lo.y + pad;
+    for (const std::string& line : lines) {
+        const ImVec2 text = font->CalcTextSizeA(size, FLT_MAX, 0, line.c_str());
+        dl->AddText(font, size, ImVec2(std::floor(c.x - text.x * .5f), y),
+                    fade(IM_COL32(255, 232, 186, 255), a), line.c_str());
+        y += size + gap;
     }
 }
 
 // ---------------------------------------------------------------- the thanks
-// A card of thanks to the people who made the game and kept it alive, in the credits' style: the first time the app
-// opens, once the credits have gone ([Interface] ThanksShown = 1 in mh4u-app.ini once it is let go), and again from
-// Credits & Licenses. It stays until Continue, a tap, A, B or Back lets it go.
+// A card of thanks to the people who made the game and kept it alive, opened from Credits & Licenses. It stays until
+// Continue, a tap, A, B or Back lets it go.
 //
 // The same card tells, once, what playing online means (online_then: before the lobby is first asked for its rooms, or
 // a room on the internet first joined): the server the phone connects to, and that the servers it connects to see the
@@ -7096,14 +7061,6 @@ void thanks_close() {
         app_setting_set("Interface", "ThanksShown", "1");
         app_settings_save();
     }
-}
-// the first time: after the credits shown when the app opens
-void thanks_first_run() {
-    static int state = 0;  // 0 not asked yet, 1 waiting for the credits to go, 2 done
-    if (state == 2) return;
-    if (state == 0) state = app_setting_bool("Interface", "ThanksShown", false) ? 2 : 1;
-    if (state == 1 && g_credits_at >= 0 && SDL_GetTicks() / 1000.0 - g_credits_at > g_credits_shown + .2)
-        thanks_show(), state = 2;
 }
 // Each frame of the menu's, before its rows: while the card shows, and until the press that closed it has let go, the
 // mouse (a finger, as SDL's mouse events) is the card's, so nothing under it is pressed, held or tapped
@@ -7307,8 +7264,6 @@ void settings_panel(bool* open) {
             perfstats_draw(io.DisplaySize.x, io.DisplaySize.y);
         }
         draw_notices();
-        draw_credits();
-        thanks_first_run();
         draw_thanks();
         return;
     }
@@ -7513,8 +7468,9 @@ bool settings_panel_chat_claims(float fx, float fy) {
 
 void settings_panel_request_close() { request_close = true; }
 
-void settings_panel_notice(const std::string& english, const std::string& spanish, double seconds) {
-    g_notice_en = english, g_notice_es = spanish;
+void settings_panel_notice(const std::string& english, const std::string& spanish, double seconds,
+                           const std::string& simplified_chinese) {
+    g_notice_en = english, g_notice_es = spanish, g_notice_zh = simplified_chinese;
     g_notice_seconds = seconds;
     g_notice_since = -2;
 }

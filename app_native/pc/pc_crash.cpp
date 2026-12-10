@@ -32,6 +32,7 @@
 #include "pc_app.h"
 
 #include <windows.h>  // (last: its macros)
+#include "pc_environment.h"
 #include <io.h>
 #include <shellapi.h>
 
@@ -44,7 +45,7 @@ wchar_t g_exe[MAX_PATH];
 
 void Put(const char* text) { (void)!_write(2, text, static_cast<unsigned>(std::strlen(text))); }
 
-// MH4U.exe again, with `args` (no heap: this may run in a crashing process)
+// MH4U.exe again, with `args`; restore per-profile runtime overrides for the error screen.
 bool Start(const wchar_t* args) {
     if (!g_exe[0] && GetModuleFileNameW(nullptr, g_exe, MAX_PATH) == 0) return false;
     static wchar_t cmd[MAX_PATH + 64];
@@ -53,7 +54,7 @@ bool Start(const wchar_t* args) {
     STARTUPINFOW si{};
     si.cb = sizeof si;
     PROCESS_INFORMATION pi{};
-    if (!CreateProcessW(g_exe, cmd, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) return false;
+    if (!pc_environment::create_process(g_exe, cmd, &si, &pi)) return false;
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
     char pids[MAX_PATH];  // (a test: MH4U_TEST_PIDS, the runner waits for this one too)
@@ -343,20 +344,13 @@ int pc_crash_screen(const std::string& why, bool es) {
                     "mismo armado, o vuelve a crearlos en esta PC (Crear el código del juego)."
                   : "The code library and the .id beside it come from different builds. Copy both files of the same build "
                     "together, or build them again on this PC (Build the game code).";
-    else if (mod_build)
-        more = es ? "La librería de código se hizo con otro armado del mod de código que agranda el programa (como Heavenfall): "
-                    "cambiaste el mod o sus opciones. Vuelve a hacer la librería con los mods que están activados, o vuelve a los "
-                    "mods del último inicio que funcionó."
-                  : "The code library was made with another build of the code mod that makes the program bigger (as Heavenfall "
-                    "does): the mod or its options changed. Make the library again with the mods that are on, or go back to "
-                    "the mods of the last start that worked.";
     else if (library)
-        more = es ? "La librería de código no coincide con el código del juego y los mods de código que están activados (los que "
-                    "traen una carpeta exefs). Vuelve a crear la librería con esos mods (Crear el código del juego: se hace en "
-                    "esta PC y tarda un rato), o vuelve a los mods del último inicio que funcionó."
-                  : "The code library doesn't match the game's code with the code mods that are on (the ones with an exefs "
-                    "folder). Build the library again with those mods (Build the game code: it is made on this PC and takes a "
-                    "while), or go back to the mods of the last start that worked.";
+        more = es ? "La librería de código no es compatible con este juego y actualización, o le faltan los datos para aplicar "
+                    "mods al iniciar. Usa una librería compatible con esta versión. Los mods de código se aplican al iniciar "
+                    "sin volver a crear la librería para cada mod."
+                  : "The code library is incompatible with this game and update, or lacks the metadata needed to apply mods "
+                    "at startup. Use a library compatible with this version. Code mods apply at startup without rebuilding "
+                    "the library for each mod.";
     else if (code_mod && LogSays(log, "exheader.bin:"))
         more = es ? "Un mod de código trae un exheader.bin que no va con el juego o con su propio code.bin (otro juego o región, o "
                     "archivos de dos armados del mod). Vuelve a armar el mod con tu juego, vuelve a los mods del último inicio "

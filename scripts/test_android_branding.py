@@ -22,8 +22,10 @@ class AndroidBrandingTests(unittest.TestCase):
         gradle = (APP / "build.gradle").read_text(encoding="utf-8")
         combined = re.search(r"\bcombined\s*\{([^{}]*)\}", gradle).group(1)
         self.assertRegex(combined, r'applicationId\s+"com\.mh4u\.native"')
-        self.assertRegex(combined, r"versionCode\s+23\b")
-        self.assertRegex(combined, r'versionName\s+"1\.0\.4-relink\.3"')
+        self.assertRegex(combined, r"versionCode\s+28\b")
+        self.assertRegex(combined, r'versionName\s+"1\.6"')
+        version = (ROOT / "app_native/app_version.h").read_text(encoding="utf-8")
+        self.assertIn('#define MH4U_APP_VERSION "1.6"', version)
         self.assertIn('namespace = "com.mh4u.port"', gradle)
         self.assertIn("signingConfig signingConfigs.local", gradle)
 

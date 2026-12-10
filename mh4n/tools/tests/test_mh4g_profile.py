@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import build_game
 import game_version
 import recompile
+import version_map
 
 
 class MH4GProfileTest(unittest.TestCase):
@@ -18,13 +19,16 @@ class MH4GProfileTest(unittest.TestCase):
         self.assertTrue(game_version.buildable(version))
         self.assertFalse(game_version.buildable(game_version.find("jpn_mh4g_base_cn", versions)))
         self.assertEqual(game_version.port_table(version, game_version.load_port_addresses()), [
-            (0x0010D934, 0x0010D934), (0x006442F8, 0x0062D8C0), (0x010571D4, 0x01037BFC)])
+            (0x0010D934, 0x0010D934), (0x005DEB68, 0x005C7C6C), (0x006442F8, 0x0062D8C0),
+            (0x00AE655C, 0x00ACF410), (0x00AE6B78, 0x00ACFA2C), (0x00FB6B7C, 0x00F976B8),
+            (0x010571D4, 0x01037BFC), (0x01057534, 0x01037EA0), (0x0109CDC8, 0x0107BFB8)])
         root = Path(game_version.ROOT)
         hooks = recompile.load_hooks(str(root / "config/hooks.txt"))
         tunables = recompile.load_tunables(str(root / "config/tunables.txt"))
         with contextlib.redirect_stdout(io.StringIO()):
             _, actual_hooks, actual_tunables = build_game.translate_tables(version, {}, hooks, tunables)
         self.assertEqual(actual_hooks, {0x0062D8C0: "sMain::updateFrameTiming",
+                                        0x00ADE220: "sMhMain::frame",
                                         0x00ACF458: "nLayout::objectConstants"})
         self.assertEqual(actual_tunables, {})
         with self.assertRaises(game_version.VersionError):
@@ -34,7 +38,8 @@ class MH4GProfileTest(unittest.TestCase):
 
     def test_japanese_hook_allowlist_is_explicit_and_complete(self):
         version = game_version.find("jpn_mh4g_v120_cn", game_version.load_versions())
-        hooks = {0x006442F8: "sMain::updateFrameTiming", 0x00AE65A4: "nLayout::objectConstants",
+        hooks = {0x006442F8: "sMain::updateFrameTiming", 0x00AF5250: "sMhMain::frame",
+                 0x00AE65A4: "nLayout::objectConstants",
                  0x1234: "unverified"}
         legacy = dict(version)
         del legacy["native_hooks"]
@@ -49,6 +54,13 @@ class MH4GProfileTest(unittest.TestCase):
         ambiguous[0x5678] = "nLayout::objectConstants"
         with self.assertRaises(game_version.VersionError):
             build_game.translate_tables(version, {}, ambiguous, {})
+
+    def test_japanese_frame_map_covers_only_verified_entry(self):
+        version = game_version.find("jpn_mh4g_v120_cn", game_version.load_versions())
+        shifts = version_map.Shifts.load(str(Path(game_version.ROOT) / version["shifts"]))
+        self.assertEqual(shifts.translate(0x00AF5250), 0x00ADE220)
+        self.assertIsNone(shifts.translate(0x00AF524C))
+        self.assertIsNone(shifts.translate(0x00AF5254))
 
     def test_usa_tables_remain_unchanged(self):
         usa = game_version.find("usa_v130", game_version.load_versions())

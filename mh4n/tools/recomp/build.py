@@ -177,8 +177,16 @@ def build(outdir: str, jobs: int, opt: str, defines: list[str], lib_name: str, e
     # recomp.h is in every object: when its contents differ from those the objects were
     # compiled with (obj/recomp.h.sha1), everything is recompiled; its date is not looked at,
     # since a copy of the tools (a new package unpacked) renews it without changing a thing
-    with open(runtime_header or os.path.join(RUNTIME, "recomp.h"), "rb") as fh:
-        header_hash = hashlib.sha1(fh.read()).hexdigest()
+    header_path = runtime_header or os.path.join(RUNTIME, "recomp.h")
+    header_digest = hashlib.sha1()
+    with open(header_path, "rb") as fh:
+        header_digest.update(fh.read())
+    optional_header = os.path.join(os.path.dirname(header_path), "code_cheats.h")
+    header_digest.update(b"code_cheats.h:present" if os.path.isfile(optional_header) else b"code_cheats.h:absent")
+    if os.path.isfile(optional_header):
+        with open(optional_header, "rb") as fh:
+            header_digest.update(fh.read())
+    header_hash = header_digest.hexdigest()
     stamp = os.path.join(obj_dir, "recomp.h.sha1")
     # no stamp yet (objects from before it was kept): they were built against the header
     # of their day, which the old date check kept current, so they stand and get the stamp

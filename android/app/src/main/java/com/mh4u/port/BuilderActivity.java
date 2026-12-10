@@ -71,6 +71,7 @@ public class BuilderActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        LauncherLocale.refresh(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         es = Look.es();
         fromGame = getIntent().getBooleanExtra(EXTRA_FROM_GAME, false);
@@ -105,6 +106,7 @@ public class BuilderActivity extends Activity {
         game = update = null;
         inputProblem = null;
         mods.clear();
+        mods.add(new ModChoice(es ? "ninguno" : LauncherLocale.text("none"), null, null));
         if (folder == null) return;
         Dump dump = new Dump(es);
         try {
@@ -121,15 +123,14 @@ public class BuilderActivity extends Activity {
         List<String> inFolder = codeMods(from);
         if (hasCode(from)) inFolder.add(0, "mods/");
         if (!inFolder.isEmpty())
-            mods.add(new ModChoice((es ? "los de la carpeta mods/: " : "the folder's mods/: ") + String.join(", ", inFolder),
+            mods.add(new ModChoice((es ? "los de la carpeta mods/: " : LauncherLocale.text("the folder's mods/: ")) + String.join(", ", inFolder),
                     "--game-mods", from.getAbsolutePath()));
         File user = new File(AppHome.home(this), "user");
         List<String> added = codeMods(new File(user, "load/mods"));
         if (!added.isEmpty())
-            mods.add(new ModChoice((es ? "los activados en Ajustes: " : "the ones on in Settings: ") + String.join(", ", added),
+            mods.add(new ModChoice((es ? "los activados en Ajustes: " : LauncherLocale.text("the ones on in Settings: ")) + String.join(", ", added),
                     "--user-mods", user.getAbsolutePath()));
-        mods.add(new ModChoice(es ? "ninguno" : "none", null, null));
-        mod = 0;  // (a code mod in the folder is what the player plays with: built in by default)
+        mod = 0;  // Code mods apply at startup; the base library is the default.
     }
 
     /** The mods of a mods folder (one folder each) that change the game's code. */
@@ -164,26 +165,26 @@ public class BuilderActivity extends Activity {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(pad * 2, Look.dp(this, 8), pad * 2, Look.dp(this, 6));
-        TextView title = Look.text(this, es ? "CREAR EL CÓDIGO DEL JUEGO" : "BUILD THE GAME CODE", 20, Look.GOLD, true);
+        TextView title = Look.text(this, es ? "CREAR EL CÓDIGO DEL JUEGO" : LauncherLocale.text("BUILD THE GAME CODE"), 20, Look.GOLD, true);
         title.setGravity(Gravity.CENTER);
         page.addView(title);
         TextView intro = Look.text(this, es
                 ? "El código del juego se crea una vez, en este teléfono, desde tu propia copia. No se envía nada a ningún lado."
-                : "The game's code is made once, on this phone, from your own copy. Nothing is sent anywhere.", 14, Look.CREAM, false);
+                : LauncherLocale.text("The game's code is made once, on this phone, from your own copy. Nothing is sent anywhere."), 14, Look.CREAM, false);
         intro.setGravity(Gravity.CENTER);
         intro.setPadding(0, Look.dp(this, 2), 0, Look.dp(this, 8));
         page.addView(intro);
 
         LinearLayout columns = new LinearLayout(this);
         columns.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout left = panel(es ? "QUÉ USA" : "WHAT IT USES");
+        LinearLayout left = panel(es ? "QUÉ USA" : LauncherLocale.text("WHAT IT USES"));
         summary = Look.text(this, "", 13, Look.CREAM, false);
         summary.setLineSpacing(Look.dp(this, 2), 1);
         left.addView(summary);
         modRow = Look.text(this, "", 13, Look.CREAM, false);
         modRow.setPadding(0, Look.dp(this, 6), 0, 0);
         left.addView(modRow);
-        Button modButton = Look.button(this, es ? "Cambiar los mods de código" : "Change the code mods", false);
+        Button modButton = Look.button(this, es ? "Cambiar los mods de código" : LauncherLocale.text("Change the code mods"), false);
         modButton.setOnClickListener(v -> {
             if (BuilderService.busy()) return;
             mod = (mod + 1) % mods.size();
@@ -195,22 +196,22 @@ public class BuilderActivity extends Activity {
         modButton.setVisibility(mods.size() < 2 ? View.GONE : View.VISIBLE);
         // Start over: a build that was cut, cancelled or failed leaves its work folder and the record it goes on from
         // (inputs.txt); this deletes them, so the next build starts from the beginning (the tools stay unless chosen)
-        again = Look.button(this, es ? "Empezar de cero" : "Start over", false);
+        again = Look.button(this, es ? "Empezar de cero" : LauncherLocale.text("Start over"), false);
         again.setOnClickListener(v -> {
             if (BuilderService.busy()) return;
             long size = BuilderService.halfDoneSize(this), tools = Math.max(0, BuilderTools.used(this) - size);
-            Look.notice(this, es ? "¿EMPEZAR DE CERO?" : "START OVER?", es
+            Look.notice(this, es ? "¿EMPEZAR DE CERO?" : LauncherLocale.text("START OVER?"), es
                             ? "Se borra lo que dejó la creación sin terminar (" + mb(size) + "): sus archivos de trabajo y el registro "
                               + "desde donde seguía. La próxima vez que toques Crear, empieza desde el principio.\n\nLas herramientas "
                               + "descargadas (" + mb(tools) + ") quedan, salvo que elijas borrarlas también. La librería que ya está "
                               + "en tu carpeta no se toca."
-                            : "What the unfinished build left (" + mb(size) + ") is deleted: its work files and the record it went on "
-                              + "from. The next time you tap Build, it starts from the beginning.\n\nThe downloaded tools (" + mb(tools)
-                              + ") stay, unless you choose to delete them too. The library already in your folder is not touched.",
-                    new Look.Choice(es ? "Empezar de cero" : "Start over", true, () -> clear(false)),
-                    new Look.Choice(es ? "Empezar de cero y borrar las herramientas" : "Start over and delete the tools", false,
+                            : LauncherLocale.text("What the unfinished build left (") + mb(size) + LauncherLocale.text(") is deleted: its work files and the record it went on "
+                              + "from. The next time you tap Build, it starts from the beginning.\n\nThe downloaded tools (") + mb(tools)
+                              + LauncherLocale.text(") stay, unless you choose to delete them too. The library already in your folder is not touched."),
+                    new Look.Choice(es ? "Empezar de cero" : LauncherLocale.text("Start over"), true, () -> clear(false)),
+                    new Look.Choice(es ? "Empezar de cero y borrar las herramientas" : LauncherLocale.text("Start over and delete the tools"), false,
                             () -> clear(true)),
-                    new Look.Choice(es ? "Cancelar" : "Cancel", false, null));
+                    new Look.Choice(es ? "Cancelar" : LauncherLocale.text("Cancel"), false, null));
         });
         LinearLayout.LayoutParams ab = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Look.dp(this, 38));
         ab.setMargins(0, Look.dp(this, 6), 0, 0);
@@ -220,13 +221,13 @@ public class BuilderActivity extends Activity {
         free.setOnClickListener(v -> {
             if (BuilderService.busy()) return;
             long size = BuilderTools.used(this);
-            Look.notice(this, es ? "BORRAR LAS HERRAMIENTAS" : "DELETE THE TOOLS", es
+            Look.notice(this, es ? "BORRAR LAS HERRAMIENTAS" : LauncherLocale.text("DELETE THE TOOLS"), es
                             ? "Se borran las herramientas y lo que haya quedado de una creación (" + mb(size) + "). La librería que "
                               + "ya creaste queda en tu carpeta. Si vuelves a crearla, se descargan otra vez."
-                            : "The tools and anything left from a build are deleted (" + mb(size) + "). The library you already "
-                              + "made stays in your folder. If you build it again, they are downloaded again.",
-                    new Look.Choice(es ? "Borrar" : "Delete", true, () -> clear(true)),
-                    new Look.Choice(es ? "Cancelar" : "Cancel", false, null));
+                            : LauncherLocale.text("The tools and anything left from a build are deleted (") + mb(size) + LauncherLocale.text("). The library you already "
+                              + "made stays in your folder. If you build it again, they are downloaded again."),
+                    new Look.Choice(es ? "Borrar" : LauncherLocale.text("Delete"), true, () -> clear(true)),
+                    new Look.Choice(es ? "Cancelar" : LauncherLocale.text("Cancel"), false, null));
         });
         LinearLayout.LayoutParams fb = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Look.dp(this, 38));
         fb.setMargins(0, Look.dp(this, 6), 0, 0);
@@ -340,19 +341,19 @@ public class BuilderActivity extends Activity {
         boolean active = j.active();
         // what it uses
         SpannableStringBuilder s = new SpannableStringBuilder();
-        line(s, es ? "Carpeta: " : "Folder: ", folder == null ? (es ? "ninguna elegida" : "none chosen") : folder.getAbsolutePath(), folder != null);
-        line(s, es ? "Juego: " : "Game: ", game == null ? (es ? "no está (.3ds o .cci)" : "missing (.3ds or .cci)") : game.getName(), game != null);
-        line(s, es ? "Actualización: " : "Update: ", update == null ? (es ? "no está (.cia de la misma región)" : "missing (matching .cia)") : update.getName(), update != null);
-        line(s, es ? "Crea: " : "Makes: ", GameFolderActivity.LIBRARY + es(" (+ .id), en la carpeta", " (+ .id), in the folder"), true);
+        line(s, es ? "Carpeta: " : LauncherLocale.text("Folder: "), folder == null ? (es ? "ninguna elegida" : LauncherLocale.text("none chosen")) : folder.getAbsolutePath(), folder != null);
+        line(s, es ? "Juego: " : LauncherLocale.text("Game: "), game == null ? (es ? "no está (.3ds o .cci)" : LauncherLocale.text("missing (.3ds or .cci)")) : game.getName(), game != null);
+        line(s, es ? "Actualización: " : LauncherLocale.text("Update: "), update == null ? (es ? "no está (.cia de la misma región)" : LauncherLocale.text("missing (matching .cia)")) : update.getName(), update != null);
+        line(s, es ? "Crea: " : LauncherLocale.text("Makes: "), GameFolderActivity.LIBRARY + es(" (+ .id), en la carpeta", LauncherLocale.text(" (+ .id), in the folder")), true);
         summary.setText(s);
         modRow.setText(mods.size() < 2 ? (es ? "Mods de código: ninguno en la carpeta (el de una sola pantalla va en mods/)"
-                                             : "Code mods: none in the folder (the single-screen mod goes in mods/)")
-                                       : (es ? "Mods de código: " : "Code mods: ") + mods.get(mod).label);
+                                             : LauncherLocale.text("Code mods: none in the folder (the single-screen mod goes in mods/)"))
+                                       : (es ? "Mods de código: " : LauncherLocale.text("Code mods: ")) + mods.get(mod).label);
 
         // the stages (once a build ran: before, the panel says what one needs)
         String interruptedRun = BuilderService.interrupted(this);
         boolean showStages = !j.status.equals("idle") || interruptedRun != null;
-        rightTitle.setText(showStages ? (es ? "CÓMO VA" : "HOW IT GOES") : (es ? "QUÉ HACE FALTA" : "WHAT IT NEEDS"));
+        rightTitle.setText(showStages ? (es ? "CÓMO VA" : LauncherLocale.text("HOW IT GOES")) : (es ? "QUÉ HACE FALTA" : LauncherLocale.text("WHAT IT NEEDS")));
         stagesBox.setVisibility(showStages ? View.VISIBLE : View.GONE);
         stagesBox.removeAllViews();
         int at = Arrays.asList(BuilderService.STAGES).indexOf(j.stage);
@@ -367,7 +368,7 @@ public class BuilderActivity extends Activity {
             else if (i == at && j.status.equals("failed")) { mark = "✗"; color = Look.ALERT; }
             else { mark = "·"; color = Look.CREAM; }
             TextView t = Look.text(this, mark + "  " + BuilderText.stage(name, es)
-                    + (name.equals("tools") && BuilderTools.toDownload(this) == 0 && (!ran || i < at) ? (es ? " (ya están)" : " (already here)") : ""),
+                    + (name.equals("tools") && BuilderTools.toDownload(this) == 0 && (!ran || i < at) ? (es ? " (ya están)" : LauncherLocale.text(" (already here)")) : ""),
                     13, color, i == at && active);
             t.setPadding(0, Look.dp(this, 3), 0, 0);
             stagesBox.addView(t);
@@ -378,39 +379,39 @@ public class BuilderActivity extends Activity {
         String interrupted = BuilderService.interrupted(this);
         if (active) {
             detail.setTextColor(Look.CREAM);
-            detail.setText((es ? "Tiempo: " : "Time: ") + BuilderText.minutes(elapsed, es) + eta(j)
+            detail.setText((es ? "Tiempo: " : LauncherLocale.text("Time: ")) + BuilderText.minutes(elapsed, es) + eta(j)
                     + (es ? "\nSigue aunque apagues la pantalla o uses otra app. Deja el teléfono cargando."
-                          : "\nIt goes on with the screen off or in another app. Keep the phone charging."));
+                          : LauncherLocale.text("\nIt goes on with the screen off or in another app. Keep the phone charging.")));
         } else if (j.status.equals("failed")) {
             detail.setTextColor(Look.ALERT);
-            detail.setText(BuilderText.failure(j.errorStage, j.errorText, es) + "\n\n" + (es ? "Detalle: " : "Details: ") + j.errorText);
+            detail.setText(BuilderText.failure(j.errorStage, j.errorText, es) + "\n\n" + (es ? "Detalle: " : LauncherLocale.text("Details: ")) + j.errorText);
         } else if (j.status.equals("done")) {
             detail.setTextColor(Look.CREAM);
-            detail.setText((es ? "Listo en " : "Done in ") + BuilderText.minutes(elapsed, es) + ". " + (es
-                    ? "La librería quedó en tu carpeta, junto al juego. Si cambias el mod de código, créala de nuevo."
-                    : "The library is in your folder, beside the game. If you change the code mod, build it again."));
+            detail.setText((es ? "Listo en " : LauncherLocale.text("Done in ")) + BuilderText.minutes(elapsed, es) + ". " + (es
+                    ? "La librería quedó en tu carpeta, junto al juego. Los mods de código activados se aplican al iniciar el juego, sin volver a crearla."
+                    : LauncherLocale.text("The library is in your folder, beside the game. Enabled code mods apply when the game starts, without rebuilding the library.")));
         } else {
             long dl = BuilderTools.toDownload(this), need = needed(), free = free();
             StringBuilder t = new StringBuilder();
             if (interrupted != null) t.append(es ? "La última creación se interrumpió: sigue desde donde quedó.\n\n"
-                                                 : "The last build was interrupted: it goes on from where it stopped.\n\n");
+                                                 : LauncherLocale.text("The last build was interrupted: it goes on from where it stopped.\n\n"));
             t.append(dl > 0 ? (es ? "• La primera vez descarga las herramientas, unos " + mb(dl) + ": Python (python.org) y Zig (PyPI), "
                                     + "software libre. Nunca descarga nada del juego.\n"
-                                  : "• The first time it downloads the tools, about " + mb(dl) + ": Python (python.org) and Zig (PyPI), "
-                                    + "free software. It never downloads anything of the game.\n")
-                            : (es ? "• Las herramientas ya están en el teléfono.\n" : "• The tools are already on the phone.\n"));
+                                  : LauncherLocale.text("• The first time it downloads the tools, about ") + mb(dl) + LauncherLocale.text(": Python (python.org) and Zig (PyPI), "
+                                    + "free software. It never downloads anything of the game.\n"))
+                            : (es ? "• Las herramientas ya están en el teléfono.\n" : LauncherLocale.text("• The tools are already on the phone.\n")));
             t.append(es ? "• Espacio: hacen falta " + mb(need) + " libres mientras se crea (hay " + mb(free) + "). Al terminar se "
                           + "borra lo temporal y quedan las herramientas (" + mb(BuilderTools.INSTALLED_SIZE) + ").\n"
-                        : "• Space: it needs " + mb(need) + " free while it builds (there are " + mb(free) + "). When it ends the "
-                          + "temporary files go and the tools stay (" + mb(BuilderTools.INSTALLED_SIZE) + ").\n");
+                        : LauncherLocale.text("• Space: it needs ") + mb(need) + LauncherLocale.text(" free while it builds (there are ") + mb(free) + LauncherLocale.text("). When it ends the "
+                          + "temporary files go and the tools stay (") + mb(BuilderTools.INSTALLED_SIZE) + ").\n");
             t.append(es ? "• Tiempo: de 15 minutos a 2 horas según el teléfono. Sigue con la pantalla apagada y, si se corta, sigue "
                           + "desde donde quedó.\n"
-                        : "• Time: 15 minutes to 2 hours depending on the phone. It goes on with the screen off and, if it is cut, it "
-                          + "goes on from where it stopped.\n");
+                        : LauncherLocale.text("• Time: 15 minutes to 2 hours depending on the phone. It goes on with the screen off and, if it is cut, it "
+                          + "goes on from where it stopped.\n"));
             t.append(es ? "• El teléfono se calienta: déjalo cargando, sin funda si puedes. Caliente, va más despacio; muy caliente, "
                           + "se pausa solo hasta que se enfría."
-                        : "• The phone gets warm: keep it charging, out of its case if you can. Warm, it goes slower; too hot, it "
-                          + "pauses by itself until it cools down.");
+                        : LauncherLocale.text("• The phone gets warm: keep it charging, out of its case if you can. Warm, it goes slower; too hot, it "
+                          + "pauses by itself until it cools down."));
             detail.setTextColor(Look.CREAM);
             detail.setText(t);
         }
@@ -421,30 +422,30 @@ public class BuilderActivity extends Activity {
         bar.setProgress(Math.max(0, percent));
         bar.setVisibility(ran ? View.VISIBLE : View.INVISIBLE);
         status.setTextColor(j.status.equals("failed") && !clearing ? Look.ALERT : Look.GOLD);
-        status.setText(clearing ? (es ? "Borrando…" : "Deleting…")
+        status.setText(clearing ? (es ? "Borrando…" : LauncherLocale.text("Deleting…"))
                 : active ? BuilderText.status(j, es) + (percent >= 0 ? "  (" + percent + " %)" : "")
-                : j.status.equals("failed") ? (es ? "Se detuvo en: " : "Stopped at: ") + BuilderText.stage(j.stage, es)
-                : j.status.equals("cancelled") ? (es ? "Cancelada. Puedes seguir cuando quieras." : "Cancelled. You can go on whenever you like.")
-                : j.status.equals("done") ? (es ? "El código del juego está listo." : "The game code is ready.")
+                : j.status.equals("failed") ? (es ? "Se detuvo en: " : LauncherLocale.text("Stopped at: ")) + BuilderText.stage(j.stage, es)
+                : j.status.equals("cancelled") ? (es ? "Cancelada. Puedes seguir cuando quieras." : LauncherLocale.text("Cancelled. You can go on whenever you like."))
+                : j.status.equals("done") ? (es ? "El código del juego está listo." : LauncherLocale.text("The game code is ready."))
                 : missing());
 
         boolean ready = folder != null && game != null && update != null;
         if (active) {
-            go.setText(es ? "Cancelar" : "Cancel");
+            go.setText(es ? "Cancelar" : LauncherLocale.text("Cancel"));
             go.setEnabled(true);
         } else if (j.status.equals("done")) {
-            go.setText(fromGame ? (es ? "Reiniciar el juego" : "Restart the game") : (es ? "Jugar" : "Play"));
+            go.setText(fromGame ? (es ? "Reiniciar el juego" : LauncherLocale.text("Restart the game")) : (es ? "Jugar" : LauncherLocale.text("Play")));
             go.setEnabled(true);
         } else {
             go.setText(j.status.equals("failed") || j.status.equals("cancelled") || interrupted != null
-                    ? (es ? "Seguir" : "Go on") : (es ? "Crear" : "Build"));
+                    ? (es ? "Seguir" : LauncherLocale.text("Go on")) : (es ? "Crear" : LauncherLocale.text("Build")));
             go.setEnabled(ready);
         }
         if (clearing) go.setEnabled(false);
-        close.setText(active ? (es ? "Ocultar" : "Hide") : (es ? "Volver" : "Back"));
+        close.setText(active ? (es ? "Ocultar" : LauncherLocale.text("Hide")) : (es ? "Volver" : LauncherLocale.text("Back")));
         boolean busy = BuilderService.busy();
         long used = busy ? 0 : BuilderTools.used(this);
-        free.setText((es ? "Borrar las herramientas (" : "Delete the tools (") + mb(used) + ")");
+        free.setText((es ? "Borrar las herramientas (" : LauncherLocale.text("Delete the tools (")) + mb(used) + ")");
         free.setVisibility(used > (1 << 20) ? View.VISIBLE : View.GONE);
         again.setVisibility(!busy && BuilderService.halfDone(this) ? View.VISIBLE : View.GONE);
     }
@@ -455,15 +456,15 @@ public class BuilderActivity extends Activity {
         if (!j.stage.equals("compile") || j.done < 3 || j.total <= j.done) return "";
         long spent = System.currentTimeMillis() - j.stageStarted;
         long left = spent * (j.total - j.done) / j.done;
-        return (es ? " · quedan unos " : " · about ") + BuilderText.minutes(left, es) + (es ? "" : " left");
+        return (es ? " · quedan unos " : LauncherLocale.text(" · about ")) + BuilderText.minutes(left, es) + (es ? "" : LauncherLocale.text(" left"));
     }
 
     private String missing() {
         if (inputProblem != null) return inputProblem;
-        if (folder == null) return es ? "Primero elige la carpeta del juego." : "Choose the game's folder first.";
+        if (folder == null) return es ? "Primero elige la carpeta del juego." : LauncherLocale.text("Choose the game's folder first.");
         if (game == null || update == null)
-            return es ? "En la carpeta faltan el juego o su actualización." : "The game or its update is missing from the folder.";
-        return es ? "Toca Crear para empezar." : "Tap Build to start.";
+            return es ? "En la carpeta faltan el juego o su actualización." : LauncherLocale.text("The game or its update is missing from the folder.");
+        return es ? "Toca Crear para empezar." : LauncherLocale.text("Tap Build to start.");
     }
 
     private void line(SpannableStringBuilder s, String label, String value, boolean ok) {
@@ -479,12 +480,12 @@ public class BuilderActivity extends Activity {
         BuilderService.Job j = BuilderService.job;
         if (BuilderService.clearing) return;
         if (j.active()) {
-            Look.notice(this, es ? "¿CANCELAR?" : "CANCEL?", es
+            Look.notice(this, es ? "¿CANCELAR?" : LauncherLocale.text("CANCEL?"), es
                             ? "Lo ya hecho se guarda: la próxima vez sigue desde donde quedó."
-                            : "What is done is kept: the next time it goes on from where it stopped.",
-                    new Look.Choice(es ? "Cancelar la creación" : "Cancel the build", true,
+                            : LauncherLocale.text("What is done is kept: the next time it goes on from where it stopped."),
+                    new Look.Choice(es ? "Cancelar la creación" : LauncherLocale.text("Cancel the build"), true,
                             () -> startService(new Intent(this, BuilderService.class).setAction(BuilderService.ACTION_CANCEL))),  // (running: no foreground start needed)
-                    new Look.Choice(es ? "Seguir creando" : "Keep building", false, null));
+                    new Look.Choice(es ? "Seguir creando" : LauncherLocale.text("Keep building"), false, null));
             return;
         }
         if (j.status.equals("done")) {
@@ -507,10 +508,10 @@ public class BuilderActivity extends Activity {
         }
         long need = needed(), free = free();
         if (free < need) {
-            Look.notice(this, es ? "FALTA ESPACIO" : "NOT ENOUGH SPACE", es
+            Look.notice(this, es ? "FALTA ESPACIO" : LauncherLocale.text("NOT ENOUGH SPACE"), es
                             ? "Hacen falta " + mb(need) + " libres en el teléfono y hay " + mb(free) + ". Libera espacio y vuelve a intentarlo."
-                            : "It needs " + mb(need) + " free on the phone and there are " + mb(free) + ". Free some space and try again.",
-                    new Look.Choice(es ? "Entendido" : "OK", true, null));
+                            : LauncherLocale.text("It needs ") + mb(need) + LauncherLocale.text(" free on the phone and there are ") + mb(free) + LauncherLocale.text(". Free some space and try again."),
+                    new Look.Choice(es ? "Entendido" : LauncherLocale.text("OK"), true, null));
             return;
         }
         Intent run = new Intent(this, BuilderService.class)

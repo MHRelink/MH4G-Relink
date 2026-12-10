@@ -2,6 +2,7 @@
 """One screen's table: where each root group of the game's touch-screen menus is drawn on the top screen.
 
     python3 tools/onescreen_table.py --romfs GAME/romfs.bin --romfs GAME/update_romfs.bin [--lang eng]
+    python3 tools/onescreen_table.py --romfs GAME_EXTRACTED/data [--lang eng]
 
 Reads config/onescreen.json (Heavenfall's single-screen arrangement, see its `description` and `source`) and the layouts
 of your own game (the layout files in <lang>/data/*.arc of its RomFS), measures what each layout shows where Heavenfall's
@@ -43,7 +44,9 @@ ARCS = ["core_lobby", "core_common", "core_title", "core_dlc", "core_arena", "co
         "v00a00_map", "v00a01_map", "v03a01_map", "v04a00_map", "v05a00_map", "v05a01_map", "v05a02_map",
         "monnyan_core", "loading_5", "loading_6", "loading_7"] + [f"pl_wp{n:02d}_lyt" for n in range(17)]
 # Layouts left on the touch screen: they are driven by touch only (Heavenfall gives them the pad with code of its own)
-TOUCH_ONLY = {"ui430", "ui422", "ui800", "ui802", "ui700", "ui705"}
+# These two character-creation layouts are shown on the top screen in single-screen mode.
+# The remaining touch-only layouts stay on the touch screen.
+TOUCH_ONLY = {"ui430", "ui422", "ui802", "ui700", "ui705"}
 
 # Place flags (port/src/onescreen.cpp)
 F_TOP, F_HIDDEN, F_KEEP, F_PRIORITY_SET, F_PRIORITY_ADD, F_COMPOSE, F_BOTTOM = 1, 2, 4, 8, 16, 32, 64
@@ -51,6 +54,25 @@ F_TOP, F_HIDDEN, F_KEEP, F_PRIORITY_SET, F_PRIORITY_ADD, F_COMPOSE, F_BOTTOM = 1
 
 def name_hash(name: str) -> int:
     return zlib.crc32(name.encode("ascii")) ^ 0xFFFFFFFF
+
+
+def read_layout_archive(source: str, path: str, arc: str) -> bytes | None:
+    """Read one layout archive from an image or an extracted data/language directory."""
+    if not os.path.isdir(source):
+        data = romfs_image.read_file([source], path)
+        if data is None and path.startswith("jpn/"):
+            data = romfs_image.read_file([source], path[4:])
+            if data is None and arc.endswith("_map"):
+                data = romfs_image.read_file([source], f"data/{arc[:-4]}.arc")
+        return data
+    for candidate in (os.path.join(source, path), os.path.join(source, "data", f"{arc}.arc"),
+                      os.path.join(source, f"{arc}.arc")):
+        if os.path.isfile(candidate):
+            with open(candidate, "rb") as f:
+                return f.read()
+    if path.startswith("jpn/") and arc.endswith("_map"):
+        return read_layout_archive(source, f"jpn/data/{arc[:-4]}.arc", arc[:-4])
+    return None
 
 
 class Pane:
@@ -342,7 +364,7 @@ def block_place(place, box, own, backdrop_cover=None):
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--romfs", action="append", required=True, help="romfs.bin / update_romfs.bin or a dump (repeat)")
+    ap.add_argument("--romfs", action="append", required=True, help="RomFS image, dump, or extracted directory (repeat; update first)")
     ap.add_argument("--lang", default="eng")
     ap.add_argument("--config", default=os.path.join(ROOT, "config", "onescreen.json"))
     ap.add_argument("--out", default=os.path.join(ROOT, "port", "src", "onescreen_table.h"))
@@ -351,11 +373,12 @@ def main(argv=None) -> int:
 
     layouts: dict[str, list[Pane]] = {}
     for arc in ARCS:
-        buf = romfs_image.read_file(args.romfs, f"{args.lang}/data/{arc}.arc")
-        if buf is None:
-            continue
-        for name, data in arc_layouts(buf).items():
-            layouts.setdefault(name, parse_layout(data))
+        path = f"{args.lang}/data/{arc}.arc"
+        for image in args.romfs:
+            buf = read_layout_archive(image, path, arc)
+            if buf is not None:
+                for name, data in arc_layouts(buf).items():
+                    layouts.setdefault(name, parse_layout(data))
     print(f"{len(layouts)} layouts read")
 
     top_screen = set(config["top_screen"]) - TOUCH_ONLY
@@ -521,7 +544,11 @@ def main(argv=None) -> int:
     w("// names, not game addresses, for tests/test_port_addresses.py.)")
     w("#pragma once")
     w("")
-    w("namespace Port::OneScreen::Table {")
+    namespace = "JapaneseTable" if args.lang == "jpn" else "Table"
+    w(f"namespace Port::OneScreen::{namespace} {{")
+    if namespace == "JapaneseTable":
+        for kind in ("Name", "Place", "Screen", "Entry", "Hide"):
+            w(f"using Table::{kind};")
     w("")
     w(f"constexpr std::uint16_t kBlockCount = {len(blocks)};")
     w(f"constexpr std::uint32_t kNameCount = {len(hashed)};")
@@ -566,7 +593,7 @@ def main(argv=None) -> int:
         w(f"    {{0x{name_hash(g):08X}u, 0x{name_hash(pane):08X}u}},  // {g} {pane}")
     w("};")
     w("")
-    w("}  // namespace Port::OneScreen::Table")
+    w(f"}}  // namespace Port::OneScreen::{namespace}")
     with open(args.out, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
     print(f"{args.out}: {len(blocks)} blocks, {len(hashed)} names, {len(screens)} screens, {len(entry_rows)} places")

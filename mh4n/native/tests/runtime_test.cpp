@@ -10,9 +10,9 @@
 //   svc_wrapper.h)
 //
 // mh4n_runtime (N1-09): the boot order, the frame watcher, the host interfaces, the GPU host and
-// the runner's own traces. Programs here are ELF files written by the test, whose main thread runs
-// a C++ function (Runtime::SetMainThreadEntry), so no code library is needed. Time is a
-// ManualTimeSource, so nothing waits on a clock and nothing sleeps as synchronisation.
+// the runner's own traces. Most programs are synthetic ELF files with a C++ main thread; runtime
+// mod tests also load the instruction cheats' synthetic library. A ManualTimeSource drives the
+// usual tests; deterministic Boot creates its own clock. No test sleeps as synchronisation.
 #include <doctest/doctest.h>
 
 #if !__has_include("recomp.h")
@@ -26,6 +26,7 @@ TEST_CASE("runtime_test needs recomp.h (the repository around native/)" * doctes
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <span>
@@ -177,6 +178,12 @@ public:
     void WriteText(const std::string& name, const std::string& text) const {
         std::ofstream(File(name)) << text;
     }
+    void WriteBytes(const std::string& name, const std::vector<u8>& bytes) const {
+        const std::filesystem::path path = File(name);
+        std::filesystem::create_directories(path.parent_path());
+        std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()),
+                                                    static_cast<std::streamsize>(bytes.size()));
+    }
 
 private:
     std::filesystem::path path_;
@@ -198,7 +205,7 @@ std::vector<std::string> Lines(const std::string& text) {
     return out;
 }
 
-// A runtime on manual time (`time` moves it), with the log captured.
+// A runtime with the log captured, on manual time unless deterministic Boot needs its own clock.
 RuntimeConfig ManualConfig(ManualTimeSource** time) {
     auto source = std::make_unique<ManualTimeSource>();
     *time = source.get();
@@ -211,7 +218,7 @@ struct Fixture {
     ManualTimeSource* time = nullptr;
     Runtime runtime;
     std::vector<std::string> logged;
-    Fixture() : runtime(ManualConfig(&time)) {
+    explicit Fixture(bool own_clock = false) : runtime(own_clock ? RuntimeConfig{} : ManualConfig(&time)) {
         SetLogFilter(LogFilter(LogLevel::Info));
         SetLogSink([this](const LogRecord& r) { logged.push_back(std::string(r.message)); });
     }
@@ -726,6 +733,107 @@ TEST_CASE("Boot refuses what it cannot load, with status 2") {
         CHECK(f.Logged("bad --ms"));
     }
 }
+
+#if defined(MH4N_INTERP_AVAILABLE) && defined(MH4N_INSTRUCTION_CHEATS_TEST_DATA_DIR)
+namespace {
+
+std::vector<u8> RuntimeModExheader() {
+    std::vector<u8> bytes(0x800);
+    Put32(bytes, 0x10, kText), Put32(bytes, 0x14, 14), Put32(bytes, 0x18, 0xE000);
+    Put32(bytes, 0x1C, 0x4000);
+    bytes[0x20E] = 2 << 4;
+    bytes[0x20F] = 0x30;
+    for (u32 offset = 0x370; offset < 0x3E0; offset += 4) Put32(bytes, offset, 0xFFFFFFFF);
+    Put32(bytes, 0x370, 0xFC00023A), Put32(bytes, 0x374, 0xFE000200);
+    return bytes;
+}
+
+std::vector<u8> RuntimeModCode() {
+    std::ifstream in(std::string(MH4N_INSTRUCTION_CHEATS_TEST_DATA_DIR) + "/instructions.bin",
+                     std::ios::binary);
+    std::vector<u8> bytes{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    REQUIRE(bytes.size() == 0xE000);
+    return bytes;
+}
+
+std::vector<u8> RuntimeModPatch(u32 immediate) {
+    // mov r0,#immediate, and the folded literal of the function at kText + 0x6000.
+    std::vector<u8> patch{'P', 'A', 'T', 'C', 'H', 0, 0, 0, 0, 4, 0, 0, 0, 0,
+                          0, 0x70, 0, 0, 4, 55, 0, 0, 0, 'E', 'O', 'F'};
+    Put32(patch, 10, 0xE3A00000 | immediate);
+    return patch;
+}
+
+std::string RuntimeModLibrary(bool deterministic) {
+    return std::string(MH4N_INSTRUCTION_CHEATS_TEST_DATA_DIR) +
+           (deterministic ? "/instructions_det.so" : "/instructions.so");
+}
+
+}  // namespace
+
+TEST_CASE("Boot executes enabled instruction and literal mods with the same code library") {
+    for (const bool deterministic : {false, true}) {
+        for (const int variant : {0, 1, 2}) {
+            CAPTURE(deterministic);
+            CAPTURE(variant);
+            TempDir dir;
+            dir.WriteBytes("game/exheader.bin", RuntimeModExheader());
+            dir.WriteBytes("game/code.bin", RuntimeModCode());
+            dir.WriteBytes("user/load/mods/tweak/exefs/code.ips", RuntimeModPatch(42 + variant));
+            dir.WriteText("user/load/mods/load_order.txt", variant == 2 ? "# off: tweak\n" : "tweak\n");
+            Fixture f(deterministic);
+            bool ran = false;
+            u32 instruction_result = 0, literal_result = 0;
+            f.runtime.SetMainThreadEntry([&](GuestThread& thread) {
+                ran = true;
+                thread.Context().r[14] = kText + 0x800;
+                f.runtime.GetCodeHost().Call(thread, kText);
+                instruction_result = thread.Context().r[0];
+                f.runtime.GetCodeHost().Call(thread, kText + 0x6000);
+                literal_result = thread.Context().r[0];
+                ExitProcess(f.runtime);
+            });
+            std::vector<std::string> args{dir.File("game"), "--user", dir.File("user"),
+                                           "--code", RuntimeModLibrary(deterministic),
+                                           "--missing-entries", dir.File("missing.txt")};
+            if (deterministic) args.push_back("--deterministic");
+            const int status = f.runtime.Boot(Parse(args));
+            CHECK_MESSAGE(status == 0, (f.logged.empty() ? "no log" : f.logged.back()));
+            REQUIRE(ran);
+            CHECK(instruction_result == (variant == 2 ? 7u : 42u + variant));
+            CHECK(literal_result == (variant == 2 ? 9u : 55u));
+            const CodeLibrary* library = f.runtime.GetCodeHost().Library();
+            REQUIRE(library != nullptr);
+            CHECK(f.runtime.GetLoader()->BaseTextCrc32() == library->BaseTextCrc32());
+            CHECK(library->CodePageMatches(f.runtime.Memory(), kText / kPageSize) == (variant == 2));
+            CHECK(library->CodePageMatches(f.runtime.Memory(), (kText + 0x7000) / kPageSize) == (variant == 2));
+        }
+    }
+}
+
+TEST_CASE("Boot refuses runtime mods for a different original game or text layout") {
+    for (const bool wrong_layout : {false, true}) {
+        CAPTURE(wrong_layout);
+        TempDir dir;
+        auto code = RuntimeModCode();
+        const auto exheader = RuntimeModExheader();
+        if (!wrong_layout) code[0] ^= 1;
+        dir.WriteBytes("game/exheader.bin", exheader);
+        dir.WriteBytes("game/code.bin", code);
+        dir.WriteBytes("user/load/mods/tweak/exefs/code.ips", RuntimeModPatch(42));
+        if (wrong_layout) {
+            auto changed = exheader;
+            Put32(changed, 0x18, 0xDFFF);
+            dir.WriteBytes("user/load/mods/tweak/exheader.bin", changed);
+        }
+        Fixture f;
+        CHECK(f.runtime.Boot(Parse({dir.File("game"), "--user", dir.File("user"),
+                                    "--code", RuntimeModLibrary(false)})) == 2);
+        CHECK(f.Logged("does not match the game's base version or segment layout"));
+        CHECK(f.runtime.MainThread() == nullptr);
+    }
+}
+#endif
 
 // N0-35: the vectors every implementation of --init-time covers.
 const std::vector<std::pair<std::string, u64>> kValidInitTimes = {

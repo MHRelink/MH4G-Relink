@@ -11,12 +11,17 @@
 
 #include "cheats/cheat_engine.h"
 #include "code_patch/code_patch.h"
+#include "mh4n/cpu.h"
 #include "mh4n/log.h"
 #include "mh4n/options.h"
 #include "mh4n/registry.h"
 #include "mh4n/runtime.h"
 #include "mh4n/service.h"
 #include "services/hid/hid_state.h"
+#if __has_include("cheats/instruction_cheats/instruction_cheats.h")
+#include "cheats/instruction_cheats/instruction_cheats.h"
+#define MH4N_INSTRUCTION_CHEATS 1
+#endif
 
 namespace mh4n::cheats {
 
@@ -33,18 +38,48 @@ MH4N_OPTION("runner", "--no-cheats", "", "run no cheats, not even the ones the c
 // The game's memory and pad as a cheat sees them.
 class RuntimeTarget final : public CheatTarget {
 public:
-    RuntimeTarget(GuestMemory& memory, std::shared_ptr<hid::Shared> hid) : memory_(memory), hid_(std::move(hid)) {}
+    RuntimeTarget(GuestMemory& memory, std::shared_ptr<hid::Shared> hid, const CodeLibrary* library)
+        : memory_(memory), hid_(std::move(hid))
+#if defined(MH4N_INSTRUCTION_CHEATS)
+        , instructions_(memory, library)
+#endif
+    {
+#if !defined(MH4N_INSTRUCTION_CHEATS)
+        (void)library;
+#endif
+    }
     u8 Read8(u32 address) override { return memory_.Read<u8>(address).value_or(0); }
     u16 Read16(u32 address) override { return memory_.Read<u16>(address).value_or(0); }
     u32 Read32(u32 address) override { return memory_.Read<u32>(address).value_or(0); }
-    void Write8(u32 address, u8 value) override { memory_.Write(address, value); }
-    void Write16(u32 address, u16 value) override { memory_.Write(address, value); }
-    void Write32(u32 address, u32 value) override { memory_.Write(address, value); }
+    void Write8(u32 address, u8 value) override {
+#if defined(MH4N_INSTRUCTION_CHEATS)
+        instructions_.Write8(address, value);
+#else
+        memory_.Write(address, value);
+#endif
+    }
+    void Write16(u32 address, u16 value) override {
+#if defined(MH4N_INSTRUCTION_CHEATS)
+        instructions_.Write16(address, value);
+#else
+        memory_.Write(address, value);
+#endif
+    }
+    void Write32(u32 address, u32 value) override {
+#if defined(MH4N_INSTRUCTION_CHEATS)
+        instructions_.Write32(address, value);
+#else
+        memory_.Write(address, value);
+#endif
+    }
     u32 PadState() override { return hid_ ? hid_->Logic().State() : 0; }
 
 private:
     GuestMemory& memory_;
     std::shared_ptr<hid::Shared> hid_;
+#if defined(MH4N_INSTRUCTION_CHEATS)
+    InstructionCheats instructions_;
+#endif
 };
 
 void StartCheats(Runtime& rt) {
@@ -81,7 +116,7 @@ void StartCheats(Runtime& rt) {
     for (const CheatInfo& info : engine->List()) {
         if (info.enabled) {
             MH4N_LOG(Info, kLog, "on: [{}]{}", info.name,
-                     info.touches_code ? " (it writes into the game's code: no effect in the port)" : "");
+                     info.touches_code ? " (instruction changes are detected by the code library)" : "");
         }
     }
 
@@ -89,7 +124,7 @@ void StartCheats(Runtime& rt) {
     if (ServiceManager* manager = FindServiceManager(rt)) {
         hid = hid::GetShared(manager->Context());
     }
-    auto target = std::make_shared<RuntimeTarget>(rt.Memory(), std::move(hid));
+    auto target = std::make_shared<RuntimeTarget>(rt.Memory(), std::move(hid), rt.GetCodeHost().Library());
     // (the app's settings may turn one on later: the frame callback is always there, and cheap with none on)
     rt.OnFrame([engine, target](u32, u64) { engine->Run(*target); });
     rt.Own(target);

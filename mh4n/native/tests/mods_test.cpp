@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "mods/mod_list.h"
+#include "mh4n/crc32.h"
 
 #if defined(_WIN32)
 #include <process.h>
@@ -65,6 +66,18 @@ std::vector<std::string> Names(const std::vector<mods::Mod>& list) {
     std::vector<std::string> out;
     for (const auto& m : list) out.push_back(m.name + (m.on ? "" : " (off)"));
     return out;
+}
+
+std::vector<u8> GameExheader() {
+    std::vector<u8> bytes(0x800, 0);
+    const auto put = [&](std::size_t at, u32 value) {
+        for (int i = 0; i < 4; ++i) bytes[at + i] = static_cast<u8>(value >> (8 * i));
+    };
+    put(0x10, 0x00100000), put(0x14, 1), put(0x18, 0x800), put(0x1C, 0x4000);
+    put(0x20, 0x00101000), put(0x24, 1), put(0x28, 0x100);
+    put(0x30, 0x00102000), put(0x34, 1), put(0x38, 0x100);
+    put(0x200, static_cast<u32>(kTitle)), put(0x204, static_cast<u32>(kTitle >> 32));
+    return bytes;
 }
 
 }  // namespace
@@ -182,4 +195,48 @@ TEST_CASE("an exheader.bin makes a mod a code mod; code mods that don't go toget
     CHECK((two[0].a == "Heavenfall" && two[0].b == "Tweak"));
     CHECK(two[1].kind == Kind::Exheader);
     CHECK((two[1].a == "Heavenfall" && two[1].b == "Tweak"));
+}
+
+TEST_CASE("runtime code mods accept different patches and disabling while retaining base-version checks") {
+    TempDir user;
+    const std::vector<u8> code(0x3000, 0x11);
+    user.Write("game/exheader.bin", GameExheader());
+    user.Write("game/code.bin", code);
+    user.Write("load/mods/tweak/code.ips", Ips(0, {0xAA}));
+    auto list = mods::List(user.Folder(), kTitle);
+    REQUIRE(list.size() == 1);
+    mods::LibraryId library;
+    library.known = true;
+    library.text_base = library.base_text_base = 0x00100000;
+    library.text_size = library.base_text_size = 0x800;
+    library.text_crc32 = library.base_text_crc32 = Crc32(code.data(), 0x800);
+    library.runtime_mods = true;
+    const auto check = [&] { return mods::CheckCode((user.path / "game").string(), list, library); };
+    CHECK(check().error.empty());
+    CHECK(check().matches);
+    user.Write("load/mods/tweak/code.ips", Ips(0, {0xBB}));
+    CHECK(check().matches);
+    list[0].on = false;
+    CHECK(check().matches);
+    library.runtime_mods = false;
+    CHECK(check().matches);
+    list[0].on = true;
+    CHECK_FALSE(check().matches);  // Old libraries retain exact compiled-text matching.
+    library.runtime_mods = true;
+    library.base_text_size = 0;
+    CHECK_FALSE(check().matches);
+    library.base_text_size = 0x800;
+    auto changed = code;
+    changed[1] = 0x22;
+    user.Write("game/code.bin", changed);
+    CHECK_FALSE(check().matches);
+    user.Write("game/code.bin", code);
+    auto header = GameExheader();
+    header[0x18] = 0xFF;
+    user.Write("game/exheader.bin", header);
+    CHECK_FALSE(check().matches);
+    user.Write("game/exheader.bin", GameExheader());
+    user.Text("load/mods/tweak/code.ips", "malformed patch");
+    CHECK_FALSE(check().matches);
+    CHECK_FALSE(check().error.empty());
 }

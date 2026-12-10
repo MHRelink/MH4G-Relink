@@ -2,6 +2,8 @@
 
 [MH4G 日版源码适配、PC 与 Android 独立游戏代码库生成及编译说明（基础配置）](README_4G.md)
 
+当前 MH4G-Relink 1.6 Windows 双区版本使用 `build/pc/MH4G-Relink/MH4G-Relink.exe`，打包与源码构建入口见 [Windows PC 1.6](README_4G.md#windows-pc-16)。PC 与 Android 的代码 MOD 在启用并重启游戏后自动应用，无需随 MOD 重新生成游戏代码库。下方原项目 PC 文档中的 `MH4U.exe` 与单区目录描述用于对照；新程序按 `profiles/mh4u`、`profiles/mh4g` 分开保存用户数据。
+
 Play your own copy of Monster Hunter 4 Ultimate on Android, natively and with touch controls made for phones,
 and on a Windows PC with keyboard, mouse or a controller ([PC (Windows)](#pc-windows)).
 It is not an emulator: the game's code is recompiled ahead of time into native code for your device, and runs on a
@@ -269,7 +271,8 @@ MH4U
       └─ 0004000E00126300
 ```
 
-The mod changes the game's code, so the next step builds it in. With the mod, the app starts with the touch screen hidden;
+The mod changes the game's code and applies automatically when the game starts; it does not need a separate library build.
+With the mod, the app starts with the touch screen hidden;
 the touch-screen button on the left shows it again.
 
 ### Step 3: Build the game's code
@@ -279,11 +282,10 @@ ways: on the phone, with no PC, or on a PC (faster).
 
 **On the phone.** Copy the `MH4U` folder (the game, the update and, if you use it, `mods`) to the phone, install the APK
 (Step 4) and choose the folder. The app says the library is missing: tap **Build on this phone**, then **Build**. Later
-it is also in the gear, **System**, **Game code**, **Build the game code** (after adding or removing a mod that changes
-the game's code, for one).
+it is also in the gear, **System**, **Game code**, **Build the game code** when a compatible library is missing.
 
-- A code mod in the folder's `mods`, like the single-screen mod, is built in; **Change the code mod** picks another or
-  none.
+- The default is a library of the original game code. Enabled code mods apply when the game starts, without rebuilding
+  this library. **Change the code mod** still allows a mod to be built into the library.
 - The first time it downloads its tools, about 100 MB: Python from python.org and Zig, a C compiler, from PyPI. Both
   are free software, checked before they are used, and nothing of the game is ever downloaded.
 - It needs about 1 GB free while it works; when it ends, only the tools (about 200 MB) stay, and **Delete the tools**
@@ -312,17 +314,18 @@ When it says the game code is ready, `libmh4u_code_native.so` and `libmh4u_code_
    its window closes at once.
 4. Open the unzipped folder, then `mh4n`, `tools`, `android`, and double-click **Build MH4U library for Android.bat**.
 5. Choose your update's `.cia`. The game beside it is found by itself; it makes the code faster.
-6. When it asks about mods that change the game's code, answer **Yes** if you did step 2 and choose the `mods` folder.
+6. When it asks about mods that change the game's code, answer **No** for the default original-code library. Enabled mods
+   apply when the game starts. Building them into the library remains an optional developer workflow.
 
 **Linux and macOS:** install Python 3.10 or newer, download and unzip the release's **Source code (zip)** as above, open
 a terminal in its folder and run, with your own paths:
 
 ```
-sh mh4n/tools/android/build-android-library.sh ~/MH4U/update.cia --mods ~/MH4U/mods
+sh mh4n/tools/android/build-android-library.sh ~/MH4U/update.cia
 ```
 
-Leave out `--mods ...` if you don't use the single-screen mod. It uses clang and lld if they are installed; if not, it
-downloads Zig's C compiler.
+Enabled code mods apply at startup, including the single-screen mod. The optional `--mods ...` argument builds mods into
+the library for development. The tool uses clang and lld if they are installed; if not, it downloads Zig's C compiler.
 
 The first time, the Windows script downloads its C compiler (llvm-mingw, about 180 MB). Then it takes a few minutes. When it
 says **Done**, your folder has two new files:
@@ -336,9 +339,8 @@ MH4U
 └─ mods
 ```
 
-**These two files are made from your game: keep them for yourself and don't share them.** Build them again whenever you add,
-change or remove a mod that changes the game's code, and when a new version of the app says the library is from another
-version.
+**These two files are made from your game: keep them for yourself and don't share them.** Adding, changing or removing code
+mods does not require rebuilding them. Replace both files together if a new app version requires a compatible library.
 
 ### Step 4: Install it
 
@@ -523,15 +525,18 @@ start and lets you choose; the save not kept goes to `save_backups`. MHGU for An
 load order: tap one to turn it on or off, move it, or remove it. Where two mods change the same file, the one lower in the
 list wins. Save and restart the game: mods load when it starts. The mods in the `mods` folder beside the game are listed too.
 
-A mod with an `exefs` folder changes the game's code, so your code library has to be built with it (step 3, with that mod in
-the `mods` folder). The **Code library** row says whether your library matches the code mods that are on. If the game stops
-at start after a change of mods, its error screen offers **Mods of the last start**.
+A mod with an `exefs` folder changes the game's code. Enabled code mods apply automatically at startup, using the changed
+instructions; adding, changing or disabling them does not require rebuilding the code library. Use mods for the selected
+region and update. If the game stops at start after a change of mods, its error screen offers **Mods of the last start**.
 
 **Cheats:** gear, **Mods & Cheats**, **Cheats**, **Add cheats**, and choose a `.txt` of codes for MH4U USA 1.3.0 in Azahar's and
 Citra's format (each cheat is its `[Name]` and its code lines). They come in off: turn on the ones you want and save. They
 work at once. Save your game before trying one, and use them online only if everyone in the room agrees. A cheat that
-writes into the game's code does nothing by itself in this port, whose code is translated ahead of time: select it and
-choose **Make a code mod**, turn that mod on in **Mods**, and build your code library again with it on (step 3).
+writes into the game's code is detected after its conditions or button trigger perform a real write. Affected functions
+run through the existing ARM/Thumb interpreter using the changed instructions; other functions keep using compiled code.
+Use codes for the selected region and update version. Turning a cheat off stops future writes without restoring memory.
+Instruction-writing cheats work directly after you turn them on and save; they need no per-cheat code library rebuild. See
+[the instruction cheat module](modules/instruction_cheats/README.md) for the runtime details and module boundaries.
 
 **Faster eating and drinking:** two cheats come with the app, off, at the end of the list, as in the MHGU port. **Comer
 rapido siempre (beber x1.7, carne x1.8)** gives the Speed Eating skill's effect without the skill; **Beber muy rapido
@@ -581,9 +586,9 @@ Quest End Timer* does with A and B.
 jM5557's other mods change the game's code, so they work as code mods: *Full Item Box In Villages And Hubs* (the house's
 full item box, with equipment and appearance, at the village and hall boxes) and the *Hide Number* version of the rewards
 one. Get them from [jM5557's repository](https://github.com/jM5557/MH4U-QOL-Cheats), from its
-**USA v1.1** folder (made for the 1.3.0 update), and build your code library with the one you want (step 3, with that
-mod's folder, the one with `exefs` in it, in the `mods` folder). The library takes one code mod, as Azahar does (the
-single-screen mod is one too); *ALL Cheats* has all of them together, comforts included, so with it leave the app's
+**USA v1.1** folder (made for the 1.3.0 update), and enable the one you want (put the mod's folder, with `exefs` in it,
+in the `mods` folder). Save and restart to apply it; rebuilding the code library is unnecessary. Avoid conflicting code
+patches; *ALL Cheats* has all of them together, comforts included, so with it leave the app's
 comforts off. Their *Send All Rewards To Item Box (Hold X+Y)* isn't needed: the app's **Send all to the box** (gear,
 **Gameplay**) does it with the game's own steps.
 
@@ -759,8 +764,8 @@ Use the name of the APK you downloaded. It's optional: the game runs the same wi
 | The app says the game or the update is missing | Put both in the folder you chose, beside each other |
 | The app says the library is missing, or is from another version | The library was made with another version's tool. Do step 3 again with the **Source code (zip)** of the same release as your APK, and copy both files (`.so` and `.id`) to the folder |
 | The game stops at start, and the log says the library "was built against a different recomp.h" | Same as above: the library comes from another tool or another version. Build it again with this version's tool (step 3) and copy both files |
-| The game stops at start after adding or removing a mod | A mod with an `exefs` folder needs the library built with it (step 3). On the error screen, **Mods of the last start** puts the mods back as they were |
-| A big mod made for emulators doesn't work | Mods are their authors' work, and some change the game in ways this port's tool can't build yet. Heavenfall should build with this version's tool (export your save first), but it hasn't been tried with the real mod: if it fails, tell us with the log. Take the mod out of `mods`, build the library again without it (step 3), and copy both files |
+| The game stops at start after adding or removing a mod | Enabled code mods apply at startup without rebuilding the library. Check the selected region and update, conflicting patches and the log. On the error screen, **Mods of the last start** restores the previous selection |
+| A big mod made for emulators doesn't work | Some mods change the program layout or use behavior that this port does not support. Share the log, restore the previous mod selection or disable the mod and restart. The real Heavenfall mod has not been validated; do not assume interpreter support guarantees compatibility |
 | Black areas or missing parts, with game files you didn't make yourself | Game files from other places are often incomplete or damaged, and the app can't fix them. Use your own copy, as [step 1](#step-1-put-your-files-in-one-folder) says |
 | It runs slowly or the phone gets hot | Lower the **Frame rate limit** or the **3D resolution**, or turn on **Low-end mode**; on the weakest phones, **Toaster** |
 | The game closes by itself | Close other apps: it's usually a lack of memory. Then share the log |
@@ -879,8 +884,8 @@ the game code on this PC**, then **Build**.
   the processor's cores but one, at low priority, so you can use the PC meanwhile.
 - **Cancel** stops it, and so does closing the window or restarting the PC: what it did is kept, and **Go on** continues
   from there. **Start over** forgets a build half done and starts from the beginning.
-- A code mod in your folder's `mods` (the single-screen mod, for one) goes into the game code, as in the app: **Change the
-  code mods** chooses which.
+- The default builds the original game code. Code mods in your folder's `mods` apply automatically when enabled and
+  restarted; **Change the code mods** retains the optional build with mods.
 
 When it says the game code is ready, your folder has two new files, `mh4u_code_native.dll` and `mh4u_code_native.id`, and
 **Play** starts the game. **These files are made from your game: keep them for yourself and don't share them.**
@@ -959,9 +964,8 @@ From **F1**, **System**, **Your game**, as in the app ([Import your save](#impor
 
 As in the app ([Mods and cheats](#mods-and-cheats)), under **F1**, **Mods & Cheats**: **Add a mod** (its .zip) or **Add a mod
 (folder)**, **Add cheats**, and the mods in your game folder's `mods`. HD texture packs go in your game folder's
-`textures`: **Texture packs**, **Open the textures folder** opens it in File Explorer. A mod with an `exefs` folder needs
-the game code built with it: **F1**, **System**, **Game code**, **Build the game code**, and **Change the code mods** on the
-builder's page.
+`textures`: **Texture packs**, **Open the textures folder** opens it in File Explorer. A mod with an `exefs` folder applies
+automatically when enabled and the game restarts; changing it does not require rebuilding the game code.
 
 ### PC multiplayer
 
@@ -1044,7 +1048,7 @@ x86_64 with the UCRT, CMake 3.25 or newer, Ninja and Python 3.10 or newer:
 
 ```
 LLVM_MINGW=C:/llvm-mingw-20241217-ucrt-x86_64 bash scripts/build_pc.sh            # build/pc/MH4U, as a player unpacks it
-LLVM_MINGW=C:/llvm-mingw-20241217-ucrt-x86_64 PACK=1 bash scripts/build_pc.sh     # and the release's zip with its .sha256
+LLVM_MINGW=D:/Tools/llvm-mingw-20241217-ucrt-x86_64 PACK=1 bash scripts/build_pc.sh     # and the release's zip with its .sha256
 ```
 
 It builds SDL 3.4.18 for Windows from its release the first time.
@@ -1061,6 +1065,7 @@ Rights holders: please open an issue to get in touch.
 
 ## Credits
 
+- Original author: khorne-hub. Modification author: faltflish.
 - The game's recompiler and the native runtime come from [MH4UltimateDC](https://github.com/CompaLarios18/MH4UltimateDC)
   by CompaLarios18 and its contributors.
 - Parts of the runtime are derived from [Azahar](https://github.com/azahar-emu/azahar) and Citra.

@@ -123,7 +123,7 @@ public class SaveActivity extends Activity {
                 File system = new File(data, "system");
                 if (!system.isFile()) {
                     File mine = new File(SaveFolder.dataDir(root, t), "system");
-                    if (!mine.isFile()) throw new IOException(es ? "falta su archivo system" : "its system file is missing");
+                    if (!mine.isFile()) throw new IOException(es ? "falta su archivo system" : LauncherLocale.text("its system file is missing"));
                     SaveFolder.copyChecked(mine, system);
                     record(c, false, "the current save's system file goes with it");
                 }
@@ -135,7 +135,7 @@ public class SaveActivity extends Activity {
                 else writeBytes(SaveFolder.metaFile(from, t), METADATA);
                 if (new File(src, "extdata").isDirectory()) SaveFolder.copyTree(new File(src, "extdata"), SaveFolder.extDir(from, t));
             }
-            if (titles == 0) throw new IOException(es ? "no había nada preparado" : "nothing was staged");
+            if (titles == 0) throw new IOException(es ? "no había nada preparado" : LauncherLocale.text("nothing was staged"));
             backup = SaveFolder.describe(root).valid ? SaveFolder.backup(c, root, "import") : null;
             SaveFolder.copySave(from, root);
             record(c, false, "applied in " + root + (backup != null ? ", the old save kept in " + backup : " (there was no save before)"));
@@ -146,17 +146,17 @@ public class SaveActivity extends Activity {
         SaveFolder.deleteTree(from);
         SaveFolder.deleteTree(staged);
         if (error != null)
-            return new String[] {es ? "NO SE IMPORTÓ LA PARTIDA" : "THE SAVE WASN'T IMPORTED",
-                    (es ? "No se pudo traer la partida: " : "The save couldn't be brought in: ") + error + ".\n\n"
+            return new String[] {es ? "NO SE IMPORTÓ LA PARTIDA" : LauncherLocale.text("THE SAVE WASN'T IMPORTED"),
+                    (es ? "No se pudo traer la partida: " : LauncherLocale.text("The save couldn't be brought in: ")) + error + ".\n\n"
                     + (es ? "Tu partida quedó como estaba. Puedes intentarlo otra vez en Ajustes, Sistema, Tu partida, Importar partida."
-                          : "Your save is as it was. You can try again in Settings, System, Your game, Import save.")};
-        String who = es ? (hunters == 1 ? "1 cazador" : hunters + " cazadores") : (hunters == 1 ? "1 hunter" : hunters + " hunters");
+                          : LauncherLocale.text("Your save is as it was. You can try again in Settings, System, Your game, Import save."))};
+        String who = es ? (hunters == 1 ? "1 cazador" : hunters + " cazadores") : (hunters == 1 ? LauncherLocale.text("1 hunter") : hunters + LauncherLocale.text(" hunters"));
         String kept = backup == null ? "" : es ? "\n\nLa partida que tenías quedó guardada en save_backups/" + backup.getName() + "."
-                                                : "\n\nThe save you had is kept in save_backups/" + backup.getName() + ".";
-        return new String[] {es ? "PARTIDA IMPORTADA" : "SAVE IMPORTED",
-                (es ? "Se trajo la partida (" + who + ")" : "The save was brought in (" + who + ")")
-                + (where.isEmpty() ? "" : (es ? " desde " : " from ") + where) + ". "
-                + (es ? "Elige tu cazador en la selección de personaje del juego." : "Pick your hunter on the game's Character Select.") + kept};
+                                                : LauncherLocale.text("\n\nThe save you had is kept in save_backups/") + backup.getName() + ".";
+        return new String[] {es ? "PARTIDA IMPORTADA" : LauncherLocale.text("SAVE IMPORTED"),
+                (es ? "Se trajo la partida (" + who + ")" : LauncherLocale.text("The save was brought in (") + who + ")")
+                + (where.isEmpty() ? "" : (es ? " desde " : LauncherLocale.text(" from ")) + where) + ". "
+                + (es ? "Elige tu cazador en la selección de personaje del juego." : LauncherLocale.text("Pick your hunter on the game's Character Select.")) + kept};
     }
 
     // ---- the screen
@@ -193,21 +193,22 @@ public class SaveActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        es = "es".equals(Locale.getDefault().getLanguage());
+        LauncherLocale.refresh(this);
+        es = Look.es();
         export = getIntent().getBooleanExtra(EXTRA_EXPORT, false);
         game = SaveFolder.gameTitle(this);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setBackground(plate(PANEL, 8));
         box.setPadding(dp(16), dp(12), dp(16), dp(12));
-        TextView title = text(export ? (es ? "EXPORTAR PARTIDA" : "EXPORT SAVE") : (es ? "IMPORTAR PARTIDA" : "IMPORT SAVE"), 19, GOLD, true);
+        TextView title = text(export ? (es ? "EXPORTAR PARTIDA" : LauncherLocale.text("EXPORT SAVE")) : (es ? "IMPORTAR PARTIDA" : LauncherLocale.text("IMPORT SAVE")), 19, GOLD, true);
         title.setGravity(Gravity.CENTER);
         box.addView(title);
         TextView intro = text(export
                 ? (es ? "Elige una carpeta y ahí se crea otra, \"" + GameProfile.SAVE_SUB + "\" con la fecha, con la partida (y las tarjetas de gremio, misiones de evento y el Felyne) como la usan Azahar y Citra. Se copia lo último que guardaste en el juego."
-                      : "Choose a folder and a new one is made there, \"" + GameProfile.SAVE_SUB + "\" with the date, with the save (and the guild cards, event quests and the Palico) as Azahar and Citra use it. It copies what you last saved in the game.")
+                      : LauncherLocale.text("Choose a folder and a new one is made there, \"") + GameProfile.SAVE_SUB + LauncherLocale.text("\" with the date, with the save (and the guild cards, event quests and the Palico) as Azahar and Citra use it. It copies what you last saved in the game."))
                 : (es ? "Elige de dónde traer la partida. La actual queda guardada en save_backups antes de reemplazarla."
-                      : "Choose where to bring the save from. The current one is kept in save_backups before it is replaced."),
+                      : LauncherLocale.text("Choose where to bring the save from. The current one is kept in save_backups before it is replaced.")),
                 14, CREAM, false);
         intro.setPadding(0, dp(6), 0, dp(8));
         box.addView(intro);
@@ -217,7 +218,7 @@ public class SaveActivity extends Activity {
         status = text("", 14, GOLD, false);
         status.setPadding(0, dp(8), 0, dp(4));
         box.addView(status);
-        Button back = button(es ? "Volver" : "Back", false);
+        Button back = button(es ? "Volver" : LauncherLocale.text("Back"), false);
         back.setOnClickListener(v -> finish());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(44));
         lp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -235,25 +236,25 @@ public class SaveActivity extends Activity {
         setContentView(scroll);
 
         if (export) {
-            exportButton = button(es ? "Elegir carpeta" : "Choose a folder", true);
+            exportButton = button(es ? "Elegir carpeta" : LauncherLocale.text("Choose a folder"), true);
             exportButton.setOnClickListener(v -> {
                 try {
                     startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_FOLDER);
                 } catch (android.content.ActivityNotFoundException e) {
-                    say(es ? "Este teléfono no tiene selector de carpetas." : "This phone has no folder picker.", true);
+                    say(es ? "Este teléfono no tiene selector de carpetas." : LauncherLocale.text("This phone has no folder picker."), true);
                 }
             });
             list.addView(exportButton, row());
             if (!hasSave()) {
                 exportButton.setEnabled(false);
-                say(es ? "Todavía no hay una partida para exportar." : "There is no save to export yet.", true);
+                say(es ? "Todavía no hay una partida para exportar." : LauncherLocale.text("There is no save to export yet."), true);
             }
         } else {
             // (4u-native #16: a save the search doesn't reach, in any folder the player can point at)
-            Button folder = button(es ? "Elegir carpeta" : "Choose a folder", true);
+            Button folder = button(es ? "Elegir carpeta" : LauncherLocale.text("Choose a folder"), true);
             folder.setOnClickListener(v -> browse());
             list.addView(folder, row());
-            status.setText(es ? "Buscando partidas..." : "Looking for saves...");
+            status.setText(es ? "Buscando partidas..." : LauncherLocale.text("Looking for saves..."));
             new Thread(this::findSources).start();
         }
     }
@@ -263,14 +264,14 @@ public class SaveActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 30 ? !Environment.isExternalStorageManager()
                 : checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             say(es ? "El juego no tiene permiso para leer tus carpetas: elige otra vez la carpeta del juego en Ajustes para darlo."
-                   : "The game has no permission to read your folders: choose the game folder again in Settings to give it.", true);
+                   : LauncherLocale.text("The game has no permission to read your folders: choose the game folder again in Settings to give it."), true);
             return;
         }
-        FolderBrowser.open(this, null, es ? "ELIGE LA CARPETA DE TU PARTIDA" : "CHOOSE YOUR SAVE'S FOLDER",
+        FolderBrowser.open(this, null, es ? "ELIGE LA CARPETA DE TU PARTIDA" : LauncherLocale.text("CHOOSE YOUR SAVE'S FOLDER"),
                 this::marks,
-                (dir, holds) -> holds ? (es ? "✓ Aquí hay una partida." : "✓ There is a save here.")
+                (dir, holds) -> holds ? (es ? "✓ Aquí hay una partida." : LauncherLocale.text("✓ There is a save here."))
                                       : (es ? "Entra a la carpeta de tu partida (system, user1...) o a la de tu emulador (sdmc)."
-                                            : "Go into your save's folder (system, user1...) or your emulator's (sdmc)."),
+                                            : LauncherLocale.text("Go into your save's folder (system, user1...) or your emulator's (sdmc).")),
                 this::chosen, null, false);
     }
 
@@ -311,7 +312,7 @@ public class SaveActivity extends Activity {
 
     /** "Use this folder": the saves in it or below it, looked for away from the screen; the best one is brought in. */
     private void chosen(File dir) {
-        say(es ? "Buscando la partida en esa carpeta..." : "Looking for the save in that folder...", false);
+        say(es ? "Buscando la partida en esa carpeta..." : LauncherLocale.text("Looking for the save in that folder..."), false);
         new Thread(() -> {
             List<Source> found = new ArrayList<>();
             int[] budget = {4000};
@@ -421,37 +422,37 @@ public class SaveActivity extends Activity {
     }
 
     private String gameName(String title) {
-        return title.equals(EUR) ? (es ? "el europeo" : "the European one")
-             : title.equals(JPN) ? (es ? "el japonés (Monster Hunter 4G)" : "the Japanese one (Monster Hunter 4G)")
-             : (es ? "el de EE. UU." : "the USA one");
+        return title.equals(EUR) ? (es ? "el europeo" : LauncherLocale.text("the European one"))
+             : title.equals(JPN) ? (es ? "el japonés (Monster Hunter 4G)" : LauncherLocale.text("the Japanese one (Monster Hunter 4G)"))
+             : (es ? "el de EE. UU." : LauncherLocale.text("the USA one"));
     }
 
     /** Why a save can't be brought in, in the player's words; null: it can. */
     private String problem(Source s, Map<String, File> files) {
-        if (inUse(s.data)) return es ? "Esa es la partida que el juego usa ahora." : "That is the save the game uses now.";
+        if (inUse(s.data)) return es ? "Esa es la partida que el juego usa ahora." : LauncherLocale.text("That is the save the game uses now.");
         if (s.title != null && !s.title.equals(game))
             return es ? "Esa partida es de un juego de otra región (" + gameName(s.title) + ") y el tuyo es " + gameName(game)
                         + ": una partida solo sirve en un juego de la misma región. No se cambió nada."
-                      : "That save is from another region's game (" + gameName(s.title) + ") and yours is " + gameName(game)
-                        + ": a save only works in a copy of the same region. Nothing was changed.";
+                      : LauncherLocale.text("That save is from another region's game (") + gameName(s.title) + LauncherLocale.text(") and yours is ") + gameName(game)
+                        + LauncherLocale.text(": a save only works in a copy of the same region. Nothing was changed.");
         File system = files.get("system");
         if (system != null && system.length() != SYSTEM_SIZE)
             return es ? "El archivo system de esa carpeta tiene " + system.length() + " bytes y el de " + GameProfile.NAME + " tiene " + SYSTEM_SIZE
                         + ": no es una partida de " + GameProfile.NAME + ", o la copia está dañada. No se cambió nada."
-                      : "The system file in that folder is " + system.length() + " bytes and " + GameProfile.NAME + "'s is " + SYSTEM_SIZE
-                        + ": it isn't a " + GameProfile.NAME + " save, or the copy is damaged. Nothing was changed.";
+                      : LauncherLocale.text("The system file in that folder is ") + system.length() + LauncherLocale.text(" bytes and ") + GameProfile.NAME + LauncherLocale.text("'s is ") + SYSTEM_SIZE
+                        + LauncherLocale.text(": it isn't a ") + GameProfile.NAME + LauncherLocale.text(" save, or the copy is damaged. Nothing was changed.");
         if (system == null && !new File(saveDir(this, game), "system").isFile())
             return es ? "En esa carpeta está el archivo del cazador pero no el archivo system que va con él. Cópialo también (está "
                         + "junto a user1 en la carpeta de la partida) y vuelve a importar."
-                      : "That folder has the hunter's file but not the system file that goes with it. Copy that one too (it's next "
-                        + "to user1 in the save's folder) and import again.";
+                      : LauncherLocale.text("That folder has the hunter's file but not the system file that goes with it. Copy that one too (it's next "
+                        + "to user1 in the save's folder) and import again.");
         for (int u = 1; u <= 3; u++) {
             File f = files.get("user" + u);
             if (f != null && f.length() > 0 && f.length() < USER_SIZE)
                 return es ? f.getName() + " está cortado (" + f.length() + " de " + USER_SIZE + " bytes): cópialo otra vez, con el "
                             + "emulador cerrado. No se cambió nada."
-                          : f.getName() + " is cut short (" + f.length() + " of " + USER_SIZE + " bytes): copy it again, with the "
-                            + "emulator closed. Nothing was changed.";
+                          : f.getName() + LauncherLocale.text(" is cut short (") + f.length() + LauncherLocale.text(" of ") + USER_SIZE + LauncherLocale.text(" bytes): copy it again, with the "
+                            + "emulator closed. Nothing was changed.");
         }
         return null;
     }
@@ -512,18 +513,18 @@ public class SaveActivity extends Activity {
         if (sav)
             return es ? "Ahí hay una imagen de partida (.sav, de la tarjeta SD de una consola o de un volcado del cartucho): el juego no "
                         + "puede leerla así. Respáldala con Checkpoint o JKSM en la consola e importa esa carpeta."
-                      : "There's a raw save image there (.sav, from a console's SD card or a cartridge dump): the game can't read it "
-                        + "like that. Back the save up with Checkpoint or JKSM on the console and import that folder.";
+                      : LauncherLocale.text("There's a raw save image there (.sav, from a console's SD card or a cartridge dump): the game can't read it "
+                        + "like that. Back the save up with Checkpoint or JKSM on the console and import that folder.");
         if (ext)
             return es ? "Ahí están los datos extra (tarjetas de gremio, misiones de evento, Felyne), pero no la partida. La partida está "
                         + "en title/00040000/" + game + "/data/00000001 (Azahar, Citra) o en la copia \"saves\" de Checkpoint. Las misiones "
                         + "de evento se traen con Importar DLC y misiones de evento."
-                      : "That holds the extra data (guild cards, event quests, Palico), not the save. The save is in "
-                        + "title/00040000/" + game + "/data/00000001 (Azahar, Citra) or in Checkpoint's \"saves\" backup. Event quests "
-                        + "come in with Import DLC and event quests.";
+                      : LauncherLocale.text("That holds the extra data (guild cards, event quests, Palico), not the save. The save is in "
+                        + "title/00040000/") + game + LauncherLocale.text("/data/00000001 (Azahar, Citra) or in Checkpoint's \"saves\" backup. Event quests "
+                        + "come in with Import DLC and event quests.");
         String base = es ? "En esa carpeta no hay una partida de " + GameProfile.NAME + ". Elige la que tiene system y user1, o la carpeta sdmc de tu emulador."
-                         : "There is no " + GameProfile.NAME + " save in that folder. Choose the one with system and user1, or your emulator's sdmc folder.";
-        return zip ? base + (es ? " Si tu partida está en un .zip, descomprímelo primero." : " If your save is in a .zip, unzip it first.") : base;
+                         : LauncherLocale.text("There is no ") + GameProfile.NAME + LauncherLocale.text(" save in that folder. Choose the one with system and user1, or your emulator's sdmc folder.");
+        return zip ? base + (es ? " Si tu partida está en un .zip, descomprímelo primero." : LauncherLocale.text(" If your save is in a .zip, unzip it first.")) : base;
     }
 
     private LinearLayout.LayoutParams row() {
@@ -608,17 +609,17 @@ public class SaveActivity extends Activity {
         }
         int users = hunterFiles(files);
         String region = s.title == null || s.title.equals(game) ? ""
-                : " · " + (s.title.equals(EUR) ? (es ? "juego europeo" : "European game")
-                         : s.title.equals(JPN) ? (es ? "juego japonés" : "Japanese game") : (es ? "juego de EE. UU." : "USA game"));
+                : " · " + (s.title.equals(EUR) ? (es ? "juego europeo" : LauncherLocale.text("European game"))
+                         : s.title.equals(JPN) ? (es ? "juego japonés" : LauncherLocale.text("Japanese game")) : (es ? "juego de EE. UU." : LauncherLocale.text("USA game")));
         String date = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT).format(new Date(s.time));
-        return where + region + " · " + users + (es ? (users == 1 ? " personaje" : " personajes") : (users == 1 ? " hunter" : " hunters")) + " · " + date;
+        return where + region + " · " + users + (es ? (users == 1 ? " personaje" : " personajes") : (users == 1 ? LauncherLocale.text(" hunter") : LauncherLocale.text(" hunters"))) + " · " + date;
     }
 
     private void show(List<Source> found) {
         status.setText(found.isEmpty()
                 ? (es ? "La búsqueda no encontró ninguna partida de " + GameProfile.NAME + ". Usa Elegir carpeta y entra a la carpeta de tu partida (system, user1...) o a la de tu emulador. Una partida dentro de Android/data de otra app hay que copiarla afuera primero."
-                      : "The search found no " + GameProfile.NAME + " save. Use Choose a folder and go to your save's folder (system, user1...) or your emulator's. A save inside another app's Android/data has to be copied out first.")
-                : (es ? "Toca la partida que quieres traer, o elige su carpeta." : "Tap the save to bring in, or choose its folder."));
+                      : LauncherLocale.text("The search found no ") + GameProfile.NAME + LauncherLocale.text(" save. Use Choose a folder and go to your save's folder (system, user1...) or your emulator's. A save inside another app's Android/data has to be copied out first."))
+                : (es ? "Toca la partida que quieres traer, o elige su carpeta." : LauncherLocale.text("Tap the save to bring in, or choose its folder.")));
         for (Source s : found) {
             Button b = button("▸  " + s.label, s.problem == null);
             b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
@@ -655,7 +656,7 @@ public class SaveActivity extends Activity {
             deleteTree(staged);
             record(this, false, "not copied: " + e.getMessage());
             say(es ? "No se pudo copiar esa partida. Cópiala a la memoria del teléfono y vuelve a intentarlo."
-                   : "That save could not be copied. Copy it to the phone's storage and try again.", true);
+                   : LauncherLocale.text("That save could not be copied. Copy it to the phone's storage and try again."), true);
             return;
         }
         String where = s.label.substring(0, s.label.indexOf(" · ") > 0 ? s.label.indexOf(" · ") : s.label.length());
@@ -663,7 +664,7 @@ public class SaveActivity extends Activity {
         writeBytes(new File(staged, "ready"), new byte[0]);
         record(this, false, "staged:" + names + (s.ext != null ? " + extdata" : ""));
         status.setTextColor(GOLD);
-        status.setText(es ? "Listo. El juego se reinicia y carga la partida." : "Done. The game restarts and loads the save.");
+        status.setText(es ? "Listo. El juego se reinicia y carga la partida." : LauncherLocale.text("Done. The game restarts and loads the save."));
         list.removeAllViews();
         // the game may hold the old save in memory and write it at any moment: it is replaced before it starts again.
         // PhoenixActivity ends this process and opens the app at once, so the app's entry is what Android brings back (a
@@ -678,8 +679,8 @@ public class SaveActivity extends Activity {
     private void refuse(String why) {
         say(why, true);
         if (!isFinishing())
-            Look.notice(this, es ? "NO SE PUEDE IMPORTAR" : "IT CAN'T BE IMPORTED", why,
-                    new Look.Choice(es ? "Entendido" : "OK", true, null));
+            Look.notice(this, es ? "NO SE PUEDE IMPORTAR" : LauncherLocale.text("IT CAN'T BE IMPORTED"), why,
+                    new Look.Choice(es ? "Entendido" : LauncherLocale.text("OK"), true, null));
     }
 
     private void say(String text, boolean bad) {
@@ -699,7 +700,7 @@ public class SaveActivity extends Activity {
         if (request != PICK_FOLDER || result != RESULT_OK || data == null || data.getData() == null) return;
         Uri tree = data.getData();
         exportButton.setEnabled(false);
-        say(es ? "Copiando..." : "Copying...", false);
+        say(es ? "Copiando..." : LauncherLocale.text("Copying..."), false);
         new Thread(() -> {
             String folder = null, error = null;
             try {
@@ -713,9 +714,9 @@ public class SaveActivity extends Activity {
                 exportButton.setEnabled(true);
                 if (done != null)
                     say(es ? "Listo: carpeta \"" + done + "\". Copia su carpeta sdmc sobre la de Azahar o Citra."
-                           : "Done: folder \"" + done + "\". Copy its sdmc folder over Azahar's or Citra's.", false);
+                           : LauncherLocale.text("Done: folder \"") + done + LauncherLocale.text("\". Copy its sdmc folder over Azahar's or Citra's."), false);
                 else
-                    say((es ? "No se pudo copiar: " : "Could not copy it: ") + why, true);
+                    say((es ? "No se pudo copiar: " : LauncherLocale.text("Could not copy it: ")) + why, true);
             });
         }).start();
     }
@@ -726,7 +727,7 @@ public class SaveActivity extends Activity {
         Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
         String name = GameProfile.SAVE_SUB + " " + new SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.ROOT).format(new Date());
         Uri out = DocumentsContract.createDocument(cr, parent, DocumentsContract.Document.MIME_TYPE_DIR, name);
-        if (out == null) throw new IOException(es ? "esa carpeta no admite archivos nuevos" : "that folder takes no new files");
+        if (out == null) throw new IOException(es ? "esa carpeta no admite archivos nuevos" : LauncherLocale.text("that folder takes no new files"));
         int copied = 0;
         for (String t : SaveFolder.TITLES) {
             File save = saveDir(this, t);
@@ -740,7 +741,7 @@ public class SaveActivity extends Activity {
             if (ext.isDirectory()) copyOut(cr, ext, dirs(cr, base, "extdata", "00000000"));
             copied++;
         }
-        if (copied == 0) throw new IOException(es ? "todavía no hay una partida" : "there is no save yet");
+        if (copied == 0) throw new IOException(es ? "todavía no hay una partida" : LauncherLocale.text("there is no save yet"));
         android.util.Log.i("MH4U", "save export: " + name);
         return name;
     }

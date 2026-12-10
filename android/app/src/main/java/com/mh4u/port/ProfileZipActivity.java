@@ -89,6 +89,7 @@ public class ProfileZipActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        LauncherLocale.refresh(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         es = Look.es();
         in = getIntent().getBooleanExtra("import", false);
@@ -97,15 +98,15 @@ public class ProfileZipActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(24), dp(14), dp(24), dp(16));
         box.setBackground(plate(WINE));
-        TextView title = text(in ? (es ? "IMPORTAR UN PERFIL" : "IMPORT A PROFILE") : (es ? "EXPORTAR UN PERFIL" : "EXPORT A PROFILE"),
+        TextView title = text(in ? (es ? "IMPORTAR UN PERFIL" : LauncherLocale.text("IMPORT A PROFILE")) : (es ? "EXPORTAR UN PERFIL" : LauncherLocale.text("EXPORT A PROFILE")),
                 20, GOLD, true);
         title.setGravity(Gravity.CENTER);
         box.addView(title);
         TextView body = text(in
                 ? (es ? "Elige un .zip hecho con Exportar. Se copia a la app y el perfil queda en el espacio que elegiste, con sus imágenes y sus botones combinados."
-                      : "Choose a .zip made with Export. It is copied into the app, and the profile goes into the slot you chose, with its pictures and combined buttons.")
+                      : LauncherLocale.text("Choose a .zip made with Export. It is copied into the app, and the profile goes into the slot you chose, with its pictures and combined buttons."))
                 : (es ? "Elige una carpeta y ahí se copia el .zip con el perfil, sus imágenes y sus botones combinados. Con Importar lo pones en otro espacio o en otro teléfono o PC."
-                      : "Choose a folder and the .zip with the profile, its pictures and its combined buttons is copied there. Import puts it in another slot, or on another phone or PC."),
+                      : LauncherLocale.text("Choose a folder and the .zip with the profile, its pictures and its combined buttons is copied there. Import puts it in another slot, or on another phone or PC.")),
                 14, CREAM, false);
         body.setPadding(0, dp(10), 0, dp(10));
         body.setLineSpacing(dp(1), 1);
@@ -117,12 +118,12 @@ public class ProfileZipActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER);
         row.setPadding(0, dp(12), 0, 0);
-        main = button(in ? (es ? "Elegir un .zip" : "Choose a .zip") : (es ? "Elegir carpeta" : "Choose a folder"), true);
+        main = button(in ? (es ? "Elegir un .zip" : LauncherLocale.text("Choose a .zip")) : (es ? "Elegir carpeta" : LauncherLocale.text("Choose a folder")), true);
         main.setOnClickListener(v -> pick());
         LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(dp(190), dp(46));
         size.setMargins(dp(8), 0, dp(8), 0);
         row.addView(main, size);
-        Button close = button(es ? "Cerrar" : "Close", false);
+        Button close = button(es ? "Cerrar" : LauncherLocale.text("Close"), false);
         close.setOnClickListener(v -> finish());
         row.addView(close, new LinearLayout.LayoutParams(size));
         box.addView(row);
@@ -140,7 +141,7 @@ public class ProfileZipActivity extends Activity {
 
         if (!in && made() == null) {
             main.setEnabled(false);
-            say(es ? "No se pudo preparar el .zip del perfil." : "The profile's .zip couldn't be made.", true);
+            say(es ? "No se pudo preparar el .zip del perfil." : LauncherLocale.text("The profile's .zip couldn't be made."), true);
         }
     }
 
@@ -157,7 +158,7 @@ public class ProfileZipActivity extends Activity {
         try {
             startActivityForResult(i, PICK);
         } catch (RuntimeException e) {  // (no app to choose with)
-            say(es ? "No hay ninguna app para elegir archivos." : "There is no app to choose files with.", true);
+            say(es ? "No hay ninguna app para elegir archivos." : LauncherLocale.text("There is no app to choose files with."), true);
         }
     }
 
@@ -172,7 +173,7 @@ public class ProfileZipActivity extends Activity {
         if (request != PICK || result != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
         main.setEnabled(false);
-        say(es ? "Copiando…" : "Copying…", false);
+        say(es ? "Copiando…" : LauncherLocale.text("Copying…"), false);
         new Thread(() -> {
             String done = null, error = null;
             try {
@@ -185,8 +186,8 @@ public class ProfileZipActivity extends Activity {
             runOnUiThread(() -> {
                 main.setEnabled(true);
                 if (ok != null && in) finish();  // (the game takes it from here and says what it did)
-                else if (ok != null) say((es ? "Listo: " : "Done: ") + ok, false);
-                else say((es ? "No se pudo copiar: " : "Could not copy it: ") + why, true);
+                else if (ok != null) say((es ? "Listo: " : LauncherLocale.text("Done: ")) + ok, false);
+                else say((es ? "No se pudo copiar: " : LauncherLocale.text("Could not copy it: ")) + why, true);
             });
         }).start();
     }
@@ -194,11 +195,11 @@ public class ProfileZipActivity extends Activity {
     /** The profile's .zip into the chosen folder, under its own name. That name. */
     private String sendOut(Uri tree) throws IOException {
         File from = made();
-        if (from == null) throw new IOException(es ? "no hay .zip" : "no .zip");
+        if (from == null) throw new IOException(es ? "no hay .zip" : LauncherLocale.text("no .zip"));
         ContentResolver cr = getContentResolver();
         Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
         Uri to = DocumentsContract.createDocument(cr, parent, "application/zip", from.getName());
-        if (to == null) throw new IOException(es ? "esa carpeta no admite archivos nuevos" : "that folder takes no new files");
+        if (to == null) throw new IOException(es ? "esa carpeta no admite archivos nuevos" : LauncherLocale.text("that folder takes no new files"));
         long copied = 0;
         try (FileInputStream inp = new FileInputStream(from); OutputStream out = cr.openOutputStream(to)) {
             if (out == null) throw new IOException(from.getName());
@@ -218,7 +219,7 @@ public class ProfileZipActivity extends Activity {
             if (inp == null) throw new IOException("?");
             byte[] buf = new byte[1 << 16];
             for (int n; (n = inp.read(buf)) > 0; copied += n) {
-                if (copied + n > MOST) throw new IOException(es ? "es demasiado grande para ser un perfil" : "too big to be a profile");
+                if (copied + n > MOST) throw new IOException(es ? "es demasiado grande para ser un perfil" : LauncherLocale.text("too big to be a profile"));
                 out.write(buf, 0, n);
             }
         } catch (IOException e) {

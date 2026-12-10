@@ -31,10 +31,8 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.zip.ZipEntry;
@@ -51,8 +49,8 @@ import java.util.zip.ZipInputStream;
  *     MyMod v1/luma/titles/0004000000126300/romfs: Luma3DS's in a wrapping folder); of the title folders
  *     the running game's title is taken before its update's, which mods carry as a copy; other regions are refused. The parts' names in
  *     any capitals (RomFS/ is romfs/). A mod with no romfs/ but the game's own folders (data/, eng/data/...: the files as
- *     the RomFS has them) gets them put in a romfs/, as the PC tools' mod manager does. A mod that changes the game's
- *     code starts off (load_order.txt): the code library must be made with it first.
+ *     the RomFS has them) gets them put in a romfs/, as the PC tools' mod manager does. New mods start enabled;
+ *     importing the same mod preserves its existing order and switch. Code mods apply at the next game start.
  * The outcome goes to import_result.txt beside it, which the settings read when the game comes back:
  *   ok / <name> [/ 1 for a mod that changes the code]      or      error / <why> / <the system's words>
  */
@@ -98,9 +96,10 @@ public class ImportActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        LauncherLocale.refresh(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        es = "es".equals(Locale.getDefault().getLanguage());
+        es = Look.es();
         kind = getIntent().getIntExtra(KIND, CHEATS);
         String game = SaveFolder.gameTitle(this);
         title = "00040000" + game;
@@ -171,7 +170,7 @@ public class ImportActivity extends Activity {
         plate.setCornerRadius(dp(6));
         box.setBackground(plate);
         TextView title = new TextView(this);
-        title.setText(kind == CHEATS ? (es ? "TRUCOS" : "CHEATS") : "MODS");
+        title.setText(kind == CHEATS ? (es ? "TRUCOS" : LauncherLocale.text("CHEATS")) : LauncherLocale.text("MODS"));
         title.setTextColor(GOLD);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
         title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -183,8 +182,8 @@ public class ImportActivity extends Activity {
         ruleSize.setMargins(0, dp(10), 0, dp(12));
         box.addView(rule, ruleSize);
         TextView text = new TextView(this);
-        text.setText(kind == CHEATS ? (es ? "Copiando los trucos…" : "Copying the cheats…")
-                                    : (es ? "Copiando el mod…" : "Copying the mod…"));
+        text.setText(kind == CHEATS ? (es ? "Copiando los trucos…" : LauncherLocale.text("Copying the cheats…"))
+                                    : (es ? "Copiando el mod…" : LauncherLocale.text("Copying the mod…")));
         text.setTextColor(CREAM);
         text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         text.setGravity(Gravity.CENTER);
@@ -418,35 +417,10 @@ public class ImportActivity extends Activity {
             File to = new File(mods, name);
             delete(to);  // (the same mod again: the new copy replaces it, its place and state kept)
             if (!root.renameTo(to)) throw new Refused("unwritable", to.getPath());
-            if (code) keepOff(modsDir(), name);
             Log.i(TAG, "mod import: " + name + (code ? " (it changes the code)" : ""));
             return name + "\n" + (code ? "1" : "0");
         } finally {
             delete(tmp);
-        }
-    }
-
-    /**
-     * A mod that changes the code starts off: load_order.txt gets "# off: <name>" unless it lists the name already. (Also
-     * GameFolderActivity.syncMods's, for a mod of the game folder only 1.0's search finds.)
-     */
-    static void keepOff(File mods, String name) throws IOException {
-        File list = new File(mods, "load_order.txt");
-        List<String> lines = new ArrayList<>();
-        if (list.isFile()) {
-            try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(list), StandardCharsets.UTF_8))) {
-                for (String l; (l = r.readLine()) != null; ) lines.add(l);
-            }
-        }
-        for (String l : lines) {
-            String t = l.trim();
-            if (t.equals(name) || t.equals("# off: " + name)) return;
-        }
-        if (lines.isEmpty())
-            lines.add("# Written by the app: the mods in load order, one per line; \"# off: name\" keeps one that is off.");
-        lines.add("# off: " + name);
-        try (OutputStream o = new FileOutputStream(list)) {
-            o.write((String.join("\n", lines) + "\n").getBytes(StandardCharsets.UTF_8));
         }
     }
 

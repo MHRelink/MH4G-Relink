@@ -81,6 +81,15 @@ int touch_profile_active();
 int touch_emu_shown(const std::string &key);
 void touch_emu_show(const std::string &key, bool on);
 int touch_profile_kind(int n);
+// A slot's editable name and weapon class binding (-1: empty name / unbound). Metadata is stored with its layout and in its ZIP.
+std::string touch_profile_name(int n);
+int touch_profile_weapon(int n);
+int touch_profile_current_weapon();  // -1 outside a quest or when the game has not identified a weapon
+bool touch_profile_auto_switch();
+void touch_profile_auto_switch_set(bool enabled);
+bool touch_profile_rename(int n, const std::string& name);
+bool touch_profile_bind_current_weapon(int n);
+bool touch_profile_unbind_weapon(int n);
 bool touch_profile_use(int n);
 bool touch_profile_store(int n);
 // The legacy kind argument is ignored; every profile uses the A/X button layout.

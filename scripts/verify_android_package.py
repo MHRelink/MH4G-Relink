@@ -37,7 +37,8 @@ def game_metadata(data):
     loads = [struct.unpack_from("<IIQQQQQQ", data, phoff + i * phsize) for i in range(phcount)]
     sections = [struct.unpack_from("<IIQQQQIIQQ", data, shoff + i * shsize) for i in range(shcount)]
     fields = {"rc_library_id", "rc_game_version", "rc_title_id", "rc_text_base", "rc_text_size",
-              "rc_text_crc32", "rc_ext_base", "rc_ext_size", "rc_ext_crc32", "rc_func_count", "rc_build_mode"}
+              "rc_text_crc32", "rc_ext_base", "rc_ext_size", "rc_ext_crc32", "rc_func_count", "rc_build_mode",
+              "rc_code_page_count"}
     result = {}
     for section in sections:
         if section[1] not in (2, 11):
@@ -119,6 +120,7 @@ def main():
         assert metadata["rc_title_id"] == int(version["program_id"], 16), "wrong game title inside ELF"
         assert [metadata["rc_text_base"], metadata["rc_text_size"]] == [int(v, 0) for v in version["segments"]["text"]]
         assert metadata["rc_build_mode"] == 1 and metadata["rc_func_count"] > 39000
+        assert metadata["rc_code_page_count"] > 0, "library has no instruction dependency pages"
         result["external_game_code"].append({"path": str(path), "profile": profile,
             "sha256": hashlib.sha256(blob).hexdigest(), "metadata": metadata, **elf(blob)})
     args.report.parent.mkdir(parents=True, exist_ok=True)

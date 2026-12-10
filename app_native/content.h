@@ -5,8 +5,7 @@
 //     (every cheat it brings off) and saves the file. Turning one on or off applies at the game's next frame.
 //   - mods: folders under <user>/load/mods (each with romfs/ and/or exefs/), ordered and turned on or off in
 //     load/mods/load_order.txt; the game reads them at its start. ImportActivity.java unpacks a .zip or copies a folder
-//     there. A code mod (exefs/code.ips) needs the code library made with it on the PC: content_code_check tells whether
-//     the library the game runs takes the code with the mods of a list.
+//     there. Code mods apply at startup; content_code_check validates them against the running library and base game.
 // The mods beside the game in the game folder (its mods/) are copied in by GameFolderActivity.syncMods at each start.
 #pragma once
 #include <atomic>
@@ -25,6 +24,9 @@ void content_add_port_cheats(const std::string& text);
 const std::string& content_user_dir();
 // The game's title, whose cheats file and mods these are: the USA game's unless the game folder says otherwise.
 constexpr unsigned long long kContentTitle = 0x0004000000126300ull;
+inline constexpr bool content_has_native_single_screen(unsigned long long title) {
+    return title == kContentTitle || title == 0x000400000011D700ull;
+}
 // S51: the game's title from a game folder's exheader.bin (its program id; an update's counts as the base game's): USA
 // 0004000000126300, EUR 0004000000126100; kContentTitle when it can't be read. The runtime names the mods folder and
 // the cheats file by it, so the Mods and Cheats pages must too.
@@ -37,7 +39,7 @@ unsigned long long content_title();
 struct ContentCheat {
     std::string name, comments, code;
     bool on = false;
-    bool touches_code = false;  // it writes into the game's code: no effect in this port
+    bool touches_code = false;  // static hint; runtime detection also catches pointer-based code writes
     size_t invalid_lines = 0;
 };
 // The cheats as the engine has them now (empty before the game has started). `ready`: the engine exists.
@@ -47,12 +49,6 @@ bool content_cheats_apply(const std::vector<char>& on, std::string* error);
 bool content_cheat_remove(size_t index);
 // Import cheats: the phone's file picker (ImportActivity); its outcome comes once, through content_cheats_import_result.
 void content_cheats_import();
-// A cheat that writes into the game's code (touches_code), which this port runs recompiled: its writes made a code mod,
-// load/mods/<name>/exefs/code.ips ("Cheat - <its name>"), off in the load order until the code library is made with it
-// on (then the cheat's change is in the game's code). The same cheat again replaces its mod, keeping its place and
-// state. False and *error: CheatEngine::CodePatch's reasons (conditional, loaded_offset, register, none,
-// no_code_range, ips_eof), not_started, unwritable.
-bool content_cheat_to_code_mod(size_t index, std::string* name, std::string* error);
 struct ContentImport {
     bool done = false, ok = false;
     std::string name;    // the file or the mod imported

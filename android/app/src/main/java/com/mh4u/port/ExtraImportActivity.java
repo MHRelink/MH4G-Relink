@@ -128,6 +128,7 @@ public class ExtraImportActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        LauncherLocale.refresh(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         es = Look.es();
         int pad = Look.dp(this, 14);
@@ -135,42 +136,42 @@ public class ExtraImportActivity extends Activity {
         page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(pad * 2, Look.dp(this, 8), pad * 2, Look.dp(this, 6));
 
-        TextView title = Look.text(this, es ? "IMPORTAR DLC Y MISIONES DE EVENTO" : "IMPORT DLC AND EVENT QUESTS", 20, Look.GOLD, true);
+        TextView title = Look.text(this, es ? "IMPORTAR DLC Y MISIONES DE EVENTO" : LauncherLocale.text("IMPORT DLC AND EVENT QUESTS"), 20, Look.GOLD, true);
         title.setGravity(Gravity.CENTER);
         page.addView(title);
         TextView intro = Look.text(this, es ? "Trae las misiones de evento y el DLC que ya tienes, de un emulador o de una copia de tu consola."
-                                            : "Bring the event quests and the DLC you already have, from an emulator or a backup of your console.", 14, Look.CREAM, false);
+                                            : LauncherLocale.text("Bring the event quests and the DLC you already have, from an emulator or a backup of your console."), 14, Look.CREAM, false);
         intro.setGravity(Gravity.CENTER);
         intro.setPadding(0, Look.dp(this, 2), 0, Look.dp(this, 8));
         page.addView(intro);
 
         LinearLayout columns = new LinearLayout(this);
         columns.setOrientation(LinearLayout.HORIZONTAL);
-        columns.addView(column(es ? "QUÉ CARPETA ELEGIR" : "WHICH FOLDER TO CHOOSE", es
+        columns.addView(column(es ? "QUÉ CARPETA ELEGIR" : LauncherLocale.text("WHICH FOLDER TO CHOOSE"), es
                 ? "Las misiones de evento son los archivos quest1 a quest5 de los datos extra del juego.\n"
                   + "• Azahar o Citra: la carpeta del emulador, la que tiene sdmc. Trae las misiones y el DLC instalado.\n"
                   + "• Checkpoint o JKSM: la copia de los datos extra (extdata).\n"
                   + "• DLC: la carpeta con su .cia descifrado, o la del título (title/0004008c/...).\n"
                   + "• Si vienen en un .zip, descomprímelo antes."
-                : "The event quests are the files quest1 to quest5 of the game's extra data.\n"
+                : LauncherLocale.text("The event quests are the files quest1 to quest5 of the game's extra data.\n"
                   + "• Azahar or Citra: the emulator's folder, the one with sdmc. It brings the quests and the installed DLC.\n"
                   + "• Checkpoint or JKSM: the backup of the extra data (extdata).\n"
                   + "• DLC: the folder with its decrypted .cia, or the title's folder (title/0004008c/...).\n"
-                  + "• If they come in a .zip, unzip it first.", true),
+                  + "• If they come in a .zip, unzip it first."), true),
                 new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        columns.addView(column(es ? "QUÉ VA A PASAR" : "WHAT WILL HAPPEN", es
+        columns.addView(column(es ? "QUÉ VA A PASAR" : LauncherLocale.text("WHAT WILL HAPPEN"), es
                 ? "• Solo se copian los archivos de misiones: tus cazadores, tarjetas de gremio y Felyne quedan como están.\n"
                   + "• Los archivos de misiones que se reemplazan quedan en una copia, en save_backups.\n"
                   + "• El DLC se copia a la carpeta del juego y reemplaza el que estaba. Tiene que estar descifrado.\n"
                   + "• El juego se reinicia: guarda antes lo que no quieras perder."
-                : "• Only the quest files are copied: your hunters, guild cards and Palico stay as they are.\n"
+                : LauncherLocale.text("• Only the quest files are copied: your hunters, guild cards and Palico stay as they are.\n"
                   + "• The quest files they replace are kept in a copy, in save_backups.\n"
                   + "• The DLC is copied into the game's folder and replaces the one there. It has to be decrypted.\n"
-                  + "• The game restarts: save first if you have progress to keep.", false),
+                  + "• The game restarts: save first if you have progress to keep."), false),
                 new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         page.addView(columns);
         TextView own = Look.text(this, es ? "La app no incluye ni descarga DLC ni misiones de evento: los traes tú, bajo tu responsabilidad."
-                                          : "The app includes no DLC or event quests and downloads none: you bring your own, at your own risk.",
+                                          : LauncherLocale.text("The app includes no DLC or event quests and downloads none: you bring your own, at your own risk."),
                 12, Look.CREAM, false);
         own.setGravity(Gravity.CENTER);
         own.setAlpha(.75f);
@@ -192,12 +193,12 @@ public class ExtraImportActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER);
         row.setPadding(0, 0, 0, Look.dp(this, 10));
-        main = Look.button(this, es ? "Elegir carpeta" : "Choose a folder", true);
+        main = Look.button(this, es ? "Elegir carpeta" : LauncherLocale.text("Choose a folder"), true);
         main.setOnClickListener(v -> { if (found != null) confirm(); else browse(); });
         LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Look.dp(this, 46));
         size.setMargins(Look.dp(this, 8), 0, Look.dp(this, 8), 0);
         row.addView(main, size);
-        leave = Look.button(this, es ? "Cancelar" : "Cancel", false);
+        leave = Look.button(this, es ? "Cancelar" : LauncherLocale.text("Cancel"), false);
         leave.setOnClickListener(v -> finish());
         LinearLayout.LayoutParams size2 = new LinearLayout.LayoutParams(Look.dp(this, 120), Look.dp(this, 46));
         size2.setMargins(Look.dp(this, 8), 0, Look.dp(this, 8), 0);
@@ -222,14 +223,14 @@ public class ExtraImportActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 30 ? !Environment.isExternalStorageManager()
                 : checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             say(es ? "El juego no tiene permiso para leer tus carpetas: elige otra vez la carpeta del juego en Ajustes para darlo."
-                   : "The game has no permission to read your folders: choose the game folder again in Settings to give it.", true);
+                   : LauncherLocale.text("The game has no permission to read your folders: choose the game folder again in Settings to give it."), true);
             return;
         }
-        FolderBrowser.open(this, null, es ? "ELIGE LA CARPETA DE TUS MISIONES O TU DLC" : "CHOOSE YOUR QUESTS' OR DLC'S FOLDER",
+        FolderBrowser.open(this, null, es ? "ELIGE LA CARPETA DE TUS MISIONES O TU DLC" : LauncherLocale.text("CHOOSE YOUR QUESTS' OR DLC'S FOLDER"),
                 dir -> !questsIn(dir).isEmpty() || DlcImport.holds(dir),
-                (dir, holds) -> holds ? (es ? "✓ Aquí hay misiones de evento o DLC." : "✓ There are event quests or DLC here.")
+                (dir, holds) -> holds ? (es ? "✓ Aquí hay misiones de evento o DLC." : LauncherLocale.text("✓ There are event quests or DLC here."))
                                       : (es ? "Entra a la carpeta con quest1, quest2... o con el .cia del DLC, o elige la de tu emulador (la que tiene sdmc)."
-                                            : "Go into the folder with quest1, quest2... or with the DLC's .cia, or choose your emulator's (the one with sdmc)."),
+                                            : LauncherLocale.text("Go into the folder with quest1, quest2... or with the DLC's .cia, or choose your emulator's (the one with sdmc).")),
                 this::check, null, false);
     }
 
@@ -318,7 +319,7 @@ public class ExtraImportActivity extends Activity {
         found = null;
         main.setEnabled(false);
         leave.setEnabled(false);
-        say(es ? "Revisando la carpeta..." : "Checking the folder...", false);
+        say(es ? "Revisando la carpeta..." : LauncherLocale.text("Checking the folder..."), false);
         new Thread(() -> {
             Found q = find(dir, 0, playerTitle());
             List<DlcImport.Title> dlc = DlcImport.find(dir);
@@ -334,15 +335,15 @@ public class ExtraImportActivity extends Activity {
                 leave.setEnabled(true);
                 if (wrong != null) {
                     say(wrong, true);
-                    main.setText(es ? "Elegir carpeta" : "Choose a folder");
+                    main.setText(es ? "Elegir carpeta" : LauncherLocale.text("Choose a folder"));
                     return;
                 }
                 found = f;
                 String quests = f.quests.isEmpty() ? "" : es
                         ? f.quests.size() + (f.quests.size() == 1 ? " archivo de misiones encontrado" : " archivos de misiones encontrados") + " (" + names(f) + "). "
-                        : f.quests.size() + (f.quests.size() == 1 ? " quest file found" : " quest files found") + " (" + names(f) + "). ";
-                say(quests + dlcLine(f) + (es ? "Al continuar se copian y el juego se reinicia." : "Going on copies them and restarts the game."), false);
-                main.setText(es ? "Importar y reiniciar" : "Import and restart");
+                        : f.quests.size() + (f.quests.size() == 1 ? LauncherLocale.text(" quest file found") : LauncherLocale.text(" quest files found")) + " (" + names(f) + "). ";
+                say(quests + dlcLine(f) + (es ? "Al continuar se copian y el juego se reinicia." : LauncherLocale.text("Going on copies them and restarts the game.")), false);
+                main.setText(es ? "Importar y reiniciar" : LauncherLocale.text("Import and restart"));
                 main.requestFocus();
             });
         }).start();
@@ -353,7 +354,7 @@ public class ExtraImportActivity extends Activity {
         StringBuilder b = new StringBuilder();
         for (DlcImport.Title t : f.dlc) {
             b.append(b.length() > 0 ? ", " : "DLC: ").append(t.id()).append(" (")
-             .append(t.readable).append(es ? " contenidos, " : " contents, ").append(Math.max(1, t.bytes >> 20)).append(" MB)");
+             .append(t.readable).append(es ? " contenidos, " : LauncherLocale.text(" contents, ")).append(Math.max(1, t.bytes >> 20)).append(" MB)");
         }
         return b.length() > 0 ? b.append(". ").toString() : "";
     }
@@ -368,36 +369,36 @@ public class ExtraImportActivity extends Activity {
     private String problem(Found f) {
         if (f == null)
             return es ? "En esa carpeta no hay misiones de evento ni DLC de " + GameProfile.NAME + ". Elige la que tiene quest1, quest2... o el .cia del DLC, o la de tu emulador (la que tiene sdmc)."
-                      : "There are no " + GameProfile.NAME + " event quests or DLC in that folder. Choose the one with quest1, quest2... or the DLC's .cia, or your emulator's (the one with sdmc).";
+                      : LauncherLocale.text("There are no ") + GameProfile.NAME + LauncherLocale.text(" event quests or DLC in that folder. Choose the one with quest1, quest2... or the DLC's .cia, or your emulator's (the one with sdmc).");
         String mine = playerTitle();
         DlcImport check = new DlcImport(es);
         for (DlcImport.Title t : f.dlc) {
             check.check(t, mine);
-            if (t.problem != null) return t.problem + (es ? " No se copió nada." : " Nothing was copied.");
+            if (t.problem != null) return t.problem + (es ? " No se copió nada." : LauncherLocale.text(" Nothing was copied."));
             if (t.folder != null && t.folder.getAbsoluteFile().equals(DlcImport.target(SaveFolder.local(this), t).getAbsoluteFile()))
-                return es ? "Ese es el DLC que el juego ya usa." : "That is the DLC the game already uses.";
+                return es ? "Ese es el DLC que el juego ya usa." : LauncherLocale.text("That is the DLC the game already uses.");
         }
         long need = 0;
         for (DlcImport.Title t : f.dlc) need += t.bytes;
         if (need > 0 && SaveFolder.local(this).getUsableSpace() < need + (need >> 4) + (64 << 20))
             return es ? "No hay espacio para el DLC (" + (need >> 20) + " MB). Libera espacio y vuelve a intentarlo."
-                      : "There is no room for the DLC (" + (need >> 20) + " MB). Free some space and try again.";
+                      : LauncherLocale.text("There is no room for the DLC (") + (need >> 20) + LauncherLocale.text(" MB). Free some space and try again.");
         if (f.quests.isEmpty()) return null;
         if (f.title != null && !f.title.equals(mine))
             return es ? "Esas misiones son de la versión " + (f.title.equals("00126100") ? "europea" : f.title.equals("0011d700") ? "japonesa" : "de EE. UU.") + " y tu juego es de otra región: solo sirven las de la misma región."
-                      : "Those quests are for the " + (f.title.equals("00126100") ? "European" : f.title.equals("0011d700") ? "Japanese" : "USA") + " game and yours is another region's: only the same region's work.";
+                      : LauncherLocale.text("Those quests are for the ") + (f.title.equals("00126100") ? LauncherLocale.text("European") : f.title.equals("0011d700") ? LauncherLocale.text("Japanese") : LauncherLocale.text("USA")) + LauncherLocale.text(" game and yours is another region's: only the same region's work.");
         for (File q : f.quests) {
             long n = q.length();
             if (n <= 0 || n > MAX_SIZE)
                 return es ? q.getName() + " no parece un archivo de misiones (" + n + " bytes). No se copió nada."
-                          : q.getName() + " doesn't look like a quest file (" + n + " bytes). Nothing was copied.";
+                          : q.getName() + LauncherLocale.text(" doesn't look like a quest file (") + n + LauncherLocale.text(" bytes). Nothing was copied.");
             String p = q.getAbsolutePath(), own = home(this).getAbsolutePath(), save = SaveFolder.active(this).getAbsolutePath();
             if (p.startsWith(own + "/") || p.startsWith(save + "/"))
-                return es ? "Esas son las misiones que el juego ya usa." : "Those are the quests the game already uses.";
+                return es ? "Esas son las misiones que el juego ya usa." : LauncherLocale.text("Those are the quests the game already uses.");
         }
         if (!new File(SaveFolder.extDir(SaveFolder.active(this), mine), "user").isDirectory())
             return es ? "Todavía no hay datos extra del juego: empieza a jugar y guarda una vez, y vuelve a importarlas."
-                      : "The game has no extra data yet: start playing and save once, then import them again.";
+                      : LauncherLocale.text("The game has no extra data yet: start playing and save once, then import them again.");
         return null;
     }
 
@@ -405,14 +406,14 @@ public class ExtraImportActivity extends Activity {
         if (!found.dlc.isEmpty()) {
             main.setEnabled(false);
             leave.setEnabled(false);
-            say(es ? "Copiando el DLC..." : "Copying the DLC...", false);
+            say(es ? "Copiando el DLC..." : LauncherLocale.text("Copying the DLC..."), false);
             final Found f = found;
             new Thread(() -> {
                 try {
                     for (DlcImport.Title t : f.dlc) {
                         DlcImport.install(t, SaveFolder.local(this), (done, total) -> {
                             int pct = total > 0 ? (int) (done * 100 / total) : 100;
-                            if (pct % 5 == 0) runOnUiThread(() -> say((es ? "Copiando el DLC... " : "Copying the DLC... ") + pct + " %", false));
+                            if (pct % 5 == 0) runOnUiThread(() -> say((es ? "Copiando el DLC... " : LauncherLocale.text("Copying the DLC... ")) + pct + " %", false));
                         });
                     }
                     runOnUiThread(this::stageQuestsAndRestart);
@@ -422,9 +423,9 @@ public class ExtraImportActivity extends Activity {
                         main.setEnabled(true);
                         leave.setEnabled(true);
                         found = null;
-                        main.setText(es ? "Elegir carpeta" : "Choose a folder");
+                        main.setText(es ? "Elegir carpeta" : LauncherLocale.text("Choose a folder"));
                         say(es ? "No se pudo copiar el DLC (" + e.getMessage() + "). No se cambió nada."
-                               : "The DLC could not be copied (" + e.getMessage() + "). Nothing was changed.", true);
+                               : LauncherLocale.text("The DLC could not be copied (") + e.getMessage() + LauncherLocale.text("). Nothing was changed."), true);
                     });
                 }
             }).start();
@@ -446,12 +447,12 @@ public class ExtraImportActivity extends Activity {
             boolean dlcIn = !found.dlc.isEmpty();
             say(es ? "No se pudieron copiar las misiones. Cópialas a la memoria del teléfono y vuelve a intentarlo. "
                      + (dlcIn ? "El DLC sí se copió: se usa desde el próximo inicio del juego." : "No se cambió nada.")
-                   : "The quests could not be copied. Copy them to the phone's storage and try again. "
-                     + (dlcIn ? "The DLC was copied: the game uses it from its next start." : "Nothing was changed."), true);
+                   : LauncherLocale.text("The quests could not be copied. Copy them to the phone's storage and try again. ")
+                     + (dlcIn ? LauncherLocale.text("The DLC was copied: the game uses it from its next start.") : LauncherLocale.text("Nothing was changed.")), true);
             found = null;
             main.setEnabled(true);
             leave.setEnabled(true);
-            main.setText(es ? "Elegir carpeta" : "Choose a folder");
+            main.setText(es ? "Elegir carpeta" : LauncherLocale.text("Choose a folder"));
             return;
         }
         if (!found.quests.isEmpty()) {
@@ -460,7 +461,7 @@ public class ExtraImportActivity extends Activity {
         }
         main.setEnabled(false);
         leave.setEnabled(false);
-        say(es ? "Reiniciando..." : "Restarting...", false);
+        say(es ? "Reiniciando..." : LauncherLocale.text("Restarting..."), false);
         // the game may hold its extra data open and write it at any moment: the files go in before it starts again
         Intent intent = new Intent(this, PhoenixActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);

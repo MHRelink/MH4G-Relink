@@ -242,7 +242,7 @@ def recompile(img: Image, entries: dict[int, str], out: str, log=print,
     original value) the host can change at run time (rc_tunables in recomp.h)."""
     t0 = time.time()
     hooks = hooks or {}
-    an = Analyzer(img)
+    an = Analyzer(img, set(hooks))
     inits = {a: m for a, m in init_array_entries(img).items() if a not in entries}
     if inits:
         entries = {**entries, **inits}
@@ -305,9 +305,25 @@ def recompile(img: Image, entries: dict[int, str], out: str, log=print,
     for old in os.listdir(src):
         if old not in keep:
             os.remove(os.path.join(src, old))
+    code_pages = sorted(set().union(*(f.code_pages for f in funcs.values())))
+    page_crc32 = []
+    for page in code_pages:
+        start = max(page * 0x1000, img.base)
+        end = min((page + 1) * 0x1000, img.base + len(img.code))
+        original = (b'\0' * (start - page * 0x1000) + img.code[start - img.base:end - img.base])
+        page_crc32.append(zlib.crc32(original.ljust(0x1000, b'\0')))
     table = ['#include "funcs.h"', "", "const RFuncEntry rc_func_table[] = {"]
     table += [f"    {{0x{a:08x}u, {1 if funcs[a].mode == 'thumb' else 0}, {fname(a)}}}," for a in order]
     table += ["};", f"const u32 rc_func_count = {len(funcs)};",
+              "/* Instruction pages and every image read folded into generated behaviour. */",
+              "const u32 rc_code_pages[] = {" + ", ".join(
+                  f"0x{p:08x}u" for p in code_pages) + "};",
+              f"const u32 rc_code_page_count = {len(code_pages)};",
+              "/* Optional startup-mod baseline; same page order as rc_code_pages. */",
+              "#if defined(_WIN32)", "__declspec(dllexport)", "#else",
+              '__attribute__((visibility("default")))', "#endif",
+              "const u32 rc_code_page_crc32[] = {" + ", ".join(
+                  f"0x{crc:08x}u" for crc in page_crc32 or [0]) + "};",
               "/* the code this was recompiled from; runtimes check it before running */",
               f"const u32 rc_text_base = 0x{img.base:08x}u;",
               f"const u32 rc_text_size = 0x{img.text_size:08x}u;",

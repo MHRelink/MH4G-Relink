@@ -1,6 +1,6 @@
 // The code host (N1-04): loads a code library built with `python3 -m recomp.build --code-library
 // --native`, checks that it was made from the loaded program, runs guest threads on fibers and routes
-// every runtime callback of tools/recomp/runtime/recomp.h (RHost version 5).
+// every runtime callback of tools/recomp/runtime/recomp.h (RHost version 7).
 //
 // Who does what:
 //   - CodeLibrary: the shared library and its function table. It knows nothing about threads.
@@ -48,6 +48,7 @@
 // defines short macros such as R) where the registers are needed.
 struct RCtx;
 struct RCodeInfo;
+struct RCodeLink;
 
 namespace Port {
 class Fiber;
@@ -106,6 +107,9 @@ public:
     u32 ExtBase() const { return ext_base_; }
     u32 ExtSize() const { return ext_size_; }
     u32 ExtCrc32() const { return ext_crc32_; }
+    u32 BaseTextBase() const { return base_text_base_; }
+    u32 BaseTextSize() const { return base_text_size_; }
+    u32 BaseTextCrc32() const { return base_text_crc32_; }
 
     // The recompiled function at `target`; Thumb entries have bit 0 set. nullptr if there is none.
     GuestFunction Find(u32 target) const;
@@ -122,17 +126,25 @@ public:
     // library may cover from `text.size()` up to all of it.
     bool MatchesWithin(std::span<const u8> text, std::span<const u8> pages, u32 text_base,
                        std::string* error = nullptr) const;
+    // Startup code mods reuse the compiled baseline; changed dependency pages use the interpreter.
+    bool SupportsRuntimeMods() const;
+    bool PrepareCodePages(const GuestMemory& memory, std::string* error = nullptr,
+                          bool allow_modified = true) const;
+    bool CodePageMatches(const GuestMemory& memory, u32 page) const;
 
 private:
     CodeLibrary() = default;
     void ReadGameVersion();
+    bool ReadCodePages(std::string* error);
     std::string path_;
     bool deterministic_ = false;
     void* handle_ = nullptr;  // dlopen's handle, or the HMODULE
     std::unique_ptr<RCodeInfo> info_;
     std::string game_version_, library_id_;
     std::vector<std::pair<u32, u32>> port_addresses_;
+    std::vector<u32> code_page_crc32_;
     u32 ext_base_ = 0, ext_size_ = 0, ext_crc32_ = 0;
+    u32 base_text_base_ = 0, base_text_size_ = 0, base_text_crc32_ = 0;
 };
 
 // The port's addresses of the game version that runs (CodeLibrary::PortAddresses of the library the game was
@@ -163,6 +175,11 @@ using BudgetHandler = std::function<void(RCtx& ctx)>;
 // A call to `target` (Thumb bit set as in the function table) that the library has no function for.
 // It runs the code to its return, as the interpreter does (N1-28).
 using MissingFunctionHandler = std::function<void(RCtx& ctx, u32 target)>;
+// Continue a recompiled frame after its guest instructions changed. The generated frame supplies
+// its original return boundary; LR and SP at the interrupted block may already belong to a callee.
+using PatchedFunctionHandler =
+    std::function<void(RCtx& ctx, u32 pc, u32 return_pc, u32 return_sp, u32 flags,
+                       const u32* local_targets, u32 local_count, const RCodeLink* link_calls, u32 link_count)>;
 
 // ---- guest threads ----------------------------------------------------------------------------
 
@@ -232,6 +249,7 @@ public:
     void SetBudgetHandler(BudgetHandler handler) { budget_ = std::move(handler); }
     // Without one, a call to a function that was not recompiled fails.
     void SetMissingFunctionHandler(MissingFunctionHandler handler) { missing_ = std::move(handler); }
+    void SetPatchedFunctionHandler(PatchedFunctionHandler handler) { patched_ = std::move(handler); }
 
     // A thread that is not running yet. With an entry it runs that, else the guest function at
     // Context().r[15] through the library.
@@ -262,6 +280,7 @@ private:
     SvcHandler svc_;
     BudgetHandler budget_;
     MissingFunctionHandler missing_;
+    PatchedFunctionHandler patched_;
     std::optional<CodeFailure> failure_;
 };
 

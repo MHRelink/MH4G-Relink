@@ -65,6 +65,7 @@
 #include "present_pacing.h"
 #include "perfstats.h"
 #include "settings_panel.h"
+#include "settings_locale.h"
 #include "quick_items.h"
 #include "second_screen.h"
 #include "shared_screens.h"
@@ -763,13 +764,11 @@ int main(int argc, char* argv[]) {
         const char* env_one = std::getenv("MH4U_SINGLE_SCREEN");
         const std::string run_one = env_one != nullptr ? env_one : one;
         const bool run_on = run_one == "1" || run_one == "on" || run_one == "true" || run_one == "yes";
-        ui_set_one_screen(code_mod || (run_on && content_title() == kContentTitle));
+        ui_set_one_screen(code_mod || (run_on && content_has_native_single_screen(content_title())));
         if (code_mod) {
             setenv("MH4U_SINGLE_SCREEN", "off", 1);
             if (on) Logf("one screen: off for this start (a code mod is on)");
-        } else if (on && !touch_start_set && content_title() == kContentTitle) {
-            // (the USA game only: another region's library made before 1.0 has no addresses for it, and the hooks keep
-            // the mode off then, so its touch screen stays in view)
+        } else if (on && !touch_start_set && content_has_native_single_screen(content_title())) {
             ui_set_bottom_default(false);
         }
     }
@@ -875,8 +874,23 @@ int main(int argc, char* argv[]) {
     }
 
     std::string problem;
-    if (!FileExists(game + "/exheader.bin")) problem = "No game folder at " + game;
-    else if (!CopyIfChanged(code_src, code)) problem = "No code library at " + code_src;
+    const char* problem_format = nullptr;
+    const char* problem_path = nullptr;
+    if (!FileExists(game + "/exheader.bin")) {
+        problem_format = settings_message(settings_language(), "No game folder at %s", "No hay carpeta del juego en %s");
+        problem_path = game.c_str();
+    } else if (!CopyIfChanged(code_src, code)) {
+        problem_format = settings_message(settings_language(), "No code library at %s", "No hay biblioteca de codigo en %s");
+        problem_path = code_src.c_str();
+    }
+    if (problem_format) {
+        const int size = std::snprintf(nullptr, 0, problem_format, problem_path);
+        if (size > 0) {
+            std::vector<char> message(static_cast<size_t>(size) + 1);
+            std::snprintf(message.data(), message.size(), problem_format, problem_path);
+            problem.assign(message.data(), static_cast<size_t>(size));
+        }
+    }
     if (problem.empty()) {  // (and its .id beside it: the runtime checks that the two come from the same build, S48)
         // (always copied: a few bytes, and an .id of the same size and an older date is another build's)
         const auto stem = [](const std::string& so) { return so.substr(0, so.size() - 3); };
@@ -1478,6 +1492,7 @@ int main(int argc, char* argv[]) {
             UiGameState state;
             state.menu = game.menu;
             state.weapon_drawn = game.weapon_drawn;
+            state.weapon = game.weapon;
             state.ranged = game.ranged;
             state.bow_type = game.bow_type;
             state.item_bar_shown = game.item_bar_shown;
@@ -1633,16 +1648,10 @@ int main(int argc, char* argv[]) {
         }
         if (g_items_picture.load(std::memory_order_relaxed))  // (1.0.1.1: the quick items' piece, under the UI)
             quick_items_draw(bottom_view, win_w, win_h, display.opacity);
-        if (!problem.empty()) {
-            SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-            SDL_SetRenderScale(renderer, 3, 3);
-            SDL_RenderDebugText(renderer, 10, 10, problem.c_str());
-            SDL_SetRenderScale(renderer, 1, 1);
-        }
         // MH4U_DEBUG_NO_UI=1 (a measurement aid): the screens alone, without the touch controls and the menus
         static const bool no_ui = [] { const char* v = std::getenv("MH4U_DEBUG_NO_UI"); return v != nullptr && *v == '1'; }();
         if (!no_ui && made_shown) ui_redraw();  // (FRAMEGEN: the same controls as over the made picture just presented)
-        else if (!no_ui) ui_frame(win_w, win_h, UiScreens{layout.top, layout.bottom, layout.bottom_shown}, controls_real_pad());
+        else if (!no_ui) ui_frame(win_w, win_h, UiScreens{layout.top, layout.bottom, layout.bottom_shown}, controls_real_pad(), problem.c_str());
         send_input();  // (the touch controls' input of this frame now: the present may wait for a buffer)
         // A test run (launch.txt's args with a scripted input) ignores the controls: say so on the screen, or a player who
         // picks the phone up thinks the game is broken

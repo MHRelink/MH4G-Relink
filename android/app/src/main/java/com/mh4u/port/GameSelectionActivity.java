@@ -15,10 +15,17 @@ import java.util.List;
 /** One APK, with each game starting in a fresh process and its own data directory. */
 public class GameSelectionActivity extends Activity {
     static final String EXTRA_PROFILE = BuildConfig.APPLICATION_ID + ".PROFILE";
+    static final String EXTRA_SHOW_SELECTOR = BuildConfig.APPLICATION_ID + ".SHOW_SELECTOR";
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        LauncherLocale.refresh(this);
         if (GameProfile.PROFILES.length == 1) { openGame(); return; }
+        Intent request = getIntent();
+        if (!shouldShowSelector(request)) {
+            openGame();
+            return;
+        }
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setGravity(Gravity.CENTER);
@@ -27,22 +34,29 @@ public class GameSelectionActivity extends Activity {
         TextView title = Look.text(this, getString(R.string.app_name), 28, Look.GOLD, true);
         title.setGravity(Gravity.CENTER);
         page.addView(title);
-        TextView note = Look.text(this, "选择游戏 / Choose game\n游戏文件、MOD、存档和设置分别保存。\nEach game keeps its own files, mods, saves and settings.", 16, Look.CREAM, false);
+        TextView note = Look.text(this, LauncherLocale.text("Choose game\nEach game keeps its own files, mods, saves and settings.", "Elige el juego\nCada juego guarda por separado sus archivos, mods, partidas y ajustes."), 16, Look.CREAM, false);
         note.setGravity(Gravity.CENTER);
         note.setPadding(0, Look.dp(this, 12), 0, Look.dp(this, 16));
         page.addView(note);
         boolean busy = GameActivity.entered || BuilderService.busy();
         for (String profile : GameProfile.PROFILES) {
-            Button button = Look.button(this, profile.equals("mh4u") ? "MH4U · 美版 / USA · EUR" : "MH4G · 日版 / JPN", true);
+            Button button = Look.button(this, profile.equals("mh4u") ? LauncherLocale.text("MH4U · USA · EUR", "MH4U · EE. UU. · EUR") : LauncherLocale.text("MH4G · JPN", "MH4G · Japón"), true);
             button.setEnabled(!busy || profile.equals(GameProfile.PROFILE));
             button.setOnClickListener(v -> choose(profile, note));
             LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(Look.dp(this, 340), Look.dp(this, 56));
             size.setMargins(0, Look.dp(this, 6), 0, Look.dp(this, 6));
             page.addView(button, size);
         }
-        if (busy) note.setText("请先保存并退出游戏，或等待代码库编译结束，再切换版本。\nSave and exit the game, or finish the build, before switching.");
+        if (busy) note.setText(LauncherLocale.text("Save and exit the game, or finish the build, before switching.", "Guarda y sal del juego, o espera a que termine la compilación, antes de cambiar."));
         setContentView(page);
-        chooseRequested(getIntent(), note);
+        chooseRequested(request, note);
+    }
+
+    private boolean shouldShowSelector(Intent intent) {
+        // The first run asks once; explicit shortcuts/settings requests still open this page.
+        return intent.getBooleanExtra(EXTRA_SHOW_SELECTOR, false)
+                || intent.getStringExtra(EXTRA_PROFILE) != null
+                || !ProfileApplication.hasSelection(this);
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -58,13 +72,17 @@ public class GameSelectionActivity extends Activity {
     }
 
     private void choose(String profile, TextView status) {
-        if (profile.equals(GameProfile.PROFILE)) { openGame(); return; }
+        if (profile.equals(GameProfile.PROFILE) && ProfileApplication.hasSelection(this)
+                && profile.equals(AppHome.read(ProfileApplication.selection(this)))) {
+            openGame();
+            return;
+        }
         if (GameActivity.entered || BuilderService.busy()) {
-            status.setText("请先保存并退出游戏，或等待编译和清理完成。\nSave and exit the game, or finish the build and cleanup, before switching.");
+            status.setText(LauncherLocale.text("Save and exit the game, or finish the build and cleanup, before switching.", "Guarda y sal del juego, o espera a que terminen la compilación y la limpieza, antes de cambiar."));
             return;
         }
         try { AppHome.write(ProfileApplication.selection(this), profile); }
-        catch (IOException e) { status.setText("无法保存选择 / Cannot save selection: " + e.getMessage()); return; }
+        catch (IOException e) { status.setText(LauncherLocale.text("Cannot save selection: ", "No se pudo guardar la selección: ") + e.getMessage()); return; }
         // The log-sharing process also captures profile constants; it must reload after a switch.
         ActivityManager manager = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
         List<ActivityManager.RunningAppProcessInfo> running = manager.getRunningAppProcesses();

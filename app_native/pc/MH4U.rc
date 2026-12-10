@@ -24,12 +24,12 @@ BEGIN
         BLOCK "040904b0"
         BEGIN
             VALUE "CompanyName", "khorne-hub"
-            VALUE "FileDescription", "MH4U for PC"
+            VALUE "FileDescription", "MH4G-Relink for Windows"
             VALUE "FileVersion", STR(MH4U_RC_TEXT)
             VALUE "InternalName", "MH4U"
             VALUE "LegalCopyright", "khorne-hub. Free and open source (GPL-3.0 with additional terms); only the links khorne-hub gives are official."
-            VALUE "OriginalFilename", "MH4U.exe"
-            VALUE "ProductName", "MH4U"
+            VALUE "OriginalFilename", "MH4G-Relink.exe"
+            VALUE "ProductName", "MH4G-Relink"
             VALUE "ProductVersion", STR(MH4U_RC_TEXT)
         END
     END

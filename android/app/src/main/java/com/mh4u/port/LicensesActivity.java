@@ -27,8 +27,9 @@ public class LicensesActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        LauncherLocale.refresh(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        boolean es = "es".equals(Locale.getDefault().getLanguage());
+        boolean es = Look.es();
         int pad = dp(16);
 
         LinearLayout page = new LinearLayout(this);
@@ -39,13 +40,13 @@ public class LicensesActivity extends Activity {
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = new TextView(this);
-        title.setText(es ? "LICENCIAS" : "LICENSES");
+        title.setText(es ? "LICENCIAS" : LauncherLocale.text("LICENSES"));
         title.setTextColor(GOLD);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         top.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         Button close = new Button(this);
-        close.setText(es ? "Cerrar" : "Close");
+        close.setText(es ? "Cerrar" : LauncherLocale.text("Close"));
         close.setAllCaps(false);
         close.setTextColor(CREAM);
         GradientDrawable face = new GradientDrawable();

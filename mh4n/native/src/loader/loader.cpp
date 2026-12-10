@@ -108,6 +108,12 @@ std::unique_ptr<Loader> Loader::OpenGameFolder(const std::string& dir, const std
     if (!ParseExHeader(exheader_bytes.data(), exheader_bytes.size(), &header, error)) {
         return nullptr;
     }
+    if (header.text.size > code.size()) {
+        SetError(error, "the code is shorter than its text segment");
+        return nullptr;
+    }
+    const u32 base_text_base = header.text.address, base_text_size = header.text.size;
+    const u32 base_text_crc32 = Crc32(code.data(), base_text_size);
     if (!load_dir.empty()) {
         // every mod of the title that is on (load/mods/<name>/, mods/mod_list.h), in load order; with only
         // Azahar's load/mods/<program id>/ this is Azahar's ModFolder
@@ -143,7 +149,13 @@ std::unique_ptr<Loader> Loader::OpenGameFolder(const std::string& dir, const std
             header = mod;
         }
     }
-    return FromExHeader(header, std::move(code), header.title, error);
+    auto loader = FromExHeader(header, std::move(code), header.title, error);
+    if (loader) {
+        loader->base_text_base_ = base_text_base;
+        loader->base_text_size_ = base_text_size;
+        loader->base_text_crc32_ = base_text_crc32;
+    }
+    return loader;
 }
 
 bool CheckExheaderOverride(const ExHeader& game, const ExHeader& mod, std::size_t code_size, std::string* error) {

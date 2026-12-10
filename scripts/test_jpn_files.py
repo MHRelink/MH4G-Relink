@@ -133,7 +133,11 @@ public class RegionFilesCheck {
     target.write_text(code, encoding="utf-8")
     policy = ROOT / "android/app/src" / flavor / "java/com/mh4u/port/GameProfile.java"
     dump_check = ROOT / "scripts/testdata/DumpProfileCheck.java"
-    subprocess.run(["javac", "-encoding", "UTF-8", "-d", str(work), str(policy), str(JAVA / "Dump.java"), str(dump_check), str(target)], check=True)
+    locale = work / "LauncherLocale.java"
+    locale.write_text("package com.mh4u.port; final class LauncherLocale { "
+                      "static String text(String en) { return en; } "
+                      "static String text(String en, String es) { return en; } }", encoding="utf-8")
+    subprocess.run(["javac", "-encoding", "UTF-8", "-d", str(work), str(policy), str(locale), str(JAVA / "Dump.java"), str(dump_check), str(target)], check=True)
     for main in ("RegionFilesCheck", "DumpProfileCheck"):
         subprocess.run(["java", "-cp", str(work), "com.mh4u.port." + main, str(work / main)], check=True)
 
@@ -157,6 +161,9 @@ def pc_checks(work):
 #include <map>
 #include <string>
 #include <vector>
+#define MH4U_PC_CODE_ID "1111111111111111"
+#define MH4G_PC_CODE_ID "2222222222222222"
+#include "pc_profile.h"
 namespace fs=std::filesystem;
 const char* const TITLES[]=TITLES_VALUE;
 const char* const ROMFS_TOP[]={"data","eng","fre","ger","ita","spa","jpn"};
@@ -174,14 +181,16 @@ std::string Why(const std::string& s,bool){return s;}
 METHODS
 void sized(const fs::path& p,uint64_t n){fs::create_directories(p.parent_path());std::ofstream(p).close();fs::resize_file(p,n);}
 int main(int argc,char** argv){
+ assert(pc_select_profile("mh4g"));
  root=argv[1];sized(DataDir(root,"0011d700")/"system",512);assert(GameTitle()=="0011d700");
- for(const char* t:TITLES){program=std::stoull(std::string("00040000")+t,nullptr,16);assert(GameTitle()==t);}
+ for(const char* t:TITLES){assert(pc_select_profile(std::string(t)=="0011d700"?"mh4g":"mh4u"));program=std::stoull(std::string("00040000")+t,nullptr,16);assert(GameTitle()==t);}
+ assert(pc_select_profile("mh4g"));
  program=0x0004000E0011D700ull;assert(GameTitle()=="0011d700");
  assert(ExtId("0011d700")=="000011D7"&&ExtId("00126100")=="00001261");
  assert(IsOurs("0004000E0011D700")&&!IsOurs("0004000000126300"));assert(Rank("000400000011D700")<Rank("0004000E0011D700"));
  auto pack=root/"mods",jpn=pack/"000400000011D700",usa=pack/"0004000000126300";fs::create_directories(jpn/"romfs");fs::create_directories(usa/"romfs");
  assert(FindRoot(pack,0)==jpn&&FindRoot(usa,0).empty()&&ModRootIn(usa,0).empty());
- program=0x0004000000126300ull;assert(FindRoot(pack,0)==usa);program=0x0004000000126100ull;assert(FindRoot(pack,0).empty());program=0x000400000011D700ull;
+ assert(pc_select_profile("mh4u"));program=0x0004000000126300ull;assert(FindRoot(pack,0)==usa);program=0x0004000000126100ull;assert(FindRoot(pack,0).empty());assert(pc_select_profile("mh4g"));program=0x000400000011D700ull;
  assert(QuestTitleOf(root/"000011D7"/"user")=="0011d700");
  auto quests=root/"quests",jpnQuests=quests/"sdmc/Nintendo 3DS/a/b/extdata/00000000/000011D7/user",usaQuests=quests/"sdmc/Nintendo 3DS/a/b/extdata/00000000/00001263/user";
  sized(jpnQuests/"quest1",10);for(int i=1;i<=3;i++)sized(usaQuests/("quest"+std::to_string(i)),10);Quests q;
@@ -197,8 +206,9 @@ int main(int argc,char** argv){
  sized(files["system"],511);assert(!Problem(s,files,"0011d700",false).empty());sized(files["system"],512);sized(files["user1"],1);assert(!Problem(s,files,"0011d700",false).empty());
  Title dlc;dlc.low="0011d700";dlc.contents.push_back({});CheckDlc(dlc,"0011d700",false);assert(dlc.problem.empty());CheckDlc(dlc,"00126300",false);assert(dlc.problem.find("Japanese")!=std::string::npos);
  dlc.contents[0].state="encrypted";CheckDlc(dlc,"0011d700",false);assert(!dlc.problem.empty());
- program=0x0004000000000001ull;assert(GameTitle()=="00126300");assert(ModTitle()=="0004000000126300");
+ assert(pc_select_profile("mh4u"));program=0x0004000000000001ull;assert(GameTitle()=="00126300");assert(ModTitle()=="0004000000126300");
  program=0x000400020011D700ull;assert(GameTitle()=="00126300");
+ assert(pc_select_profile("mh4g"));assert(GameTitle()=="0011d700");
  std::puts("PC region/import checks passed");
 }'''.replace("TITLES_VALUE", titles).replace("METHODS", "\n".join(block(source, s) for s in signatures))
     target = work / "pc_region_check.cpp"
@@ -207,7 +217,7 @@ int main(int argc,char** argv){
     if not compiler:
         raise SystemExit("Set CXX to the existing C++ compiler.")
     executable = work / ("pc_region_check.exe" if os.name == "nt" else "pc_region_check")
-    subprocess.run([compiler, "-std=c++20", str(target), "-o", str(executable)], check=True)
+    subprocess.run([compiler, "-std=c++20", "-I", str(ROOT / "app_native/pc"), str(target), "-o", str(executable)], check=True)
     subprocess.run([str(executable), str(work / "pc-files")], check=True)
 
 

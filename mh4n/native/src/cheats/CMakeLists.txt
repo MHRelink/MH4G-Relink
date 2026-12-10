@@ -1,6 +1,10 @@
 # mh4n_cheats: Gateway / Action Replay cheat codes (Azahar's cheat engine, gateway_cheat.h and
 # cheat_engine.h), run once per game frame by the boot step `started.cheats`, with --cheats, --cheat and
 # --no-cheats (cheats_step.cpp). The app's Cheats page changes the list while the game runs (Current).
+set(mh4n_cheats_optional_deps "")
+if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/instruction_cheats/CMakeLists.txt")
+    list(APPEND mh4n_cheats_optional_deps mh4n_cheats_instruction_cheats)
+endif()
 mh4n_module(
     SOURCES
         cheat_engine.cpp
@@ -11,6 +15,7 @@ mh4n_module(
         mh4n_ipc
         mh4n_runtime
         mh4n_services_hid
+        ${mh4n_cheats_optional_deps}
     THIRD_PARTY
         mh4n_fmt
 )

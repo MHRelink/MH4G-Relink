@@ -29,6 +29,8 @@ struct UiGameState {
     int menu = -1;
     // The weapon: 1 drawn, 0 sheathed, -1 not known. The thumb past the stick's rim holds R (the dash) unless drawn.
     int weapon_drawn = -1;
+    // The equipped weapon class from Port::Hooks::GameState (-1 unknown, 5 and 6 unused).
+    int weapon = -1;
     // The weapon in hand: 0 a melee one (or not known), 1 a bow, 2 a bowgun (light or heavy): a layout of their own.
     int ranged = 0;
     // The game's Bow Controls option: 0 Type 1 (X draws), 1 Type 2 (R draws).
@@ -67,7 +69,7 @@ void ui_init(SDL_Window* window, SDL_Renderer* renderer, const std::string& data
 bool ui_event(const SDL_Event& e, const UiScreens& screens);
 // Builds and draws the interface over the game's picture (between the game's screens and SDL_RenderPresent).
 // `controller`: a controller is connected (the touch controls hide, as in MHGU, when [Touch] Controls = Auto).
-void ui_frame(int width, int height, const UiScreens& screens, bool controller);
+void ui_frame(int width, int height, const UiScreens& screens, bool controller, const char* message = nullptr);
 // (frame generation, android_main.cpp) what the last ui_frame drew, drawn again with no new frame of the interface: the
 // game's picture presented right after the made one shows the same controls and menus
 void ui_redraw();

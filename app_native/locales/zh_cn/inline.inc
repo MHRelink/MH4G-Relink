@@ -152,7 +152,7 @@
 {"It changes the game's code.", "它会修改游戏代码。"},
 {"It changes the game's files.", "它会修改游戏文件。"},
 {"It has nothing the game reads: no romfs and no exefs.", "没有可供游戏读取的内容，缺少 romfs 和 exefs。"},
-{"The code library must be made with it turned on (System › Game code › Build the game code), or the game won't start.", "必须在启用此 MOD 时构建代码库（系统 → 游戏代码 → 构建游戏代码），否则游戏无法启动。"},
+{"Code mods apply when the game starts, without rebuilding the code library.", "代码 MOD 在游戏启动时应用，无需重新生成代码库。"},
 {"A tap turns it on or off, moves it or removes it. Lower in the list wins where two mods change the same file. It loads when the game starts.", "点击可启用、停用、移动或移除。修改相同文件时，以列表靠下的 MOD 为准。游戏启动时加载。"},
 {"It comes from the mods folder beside the game: to remove it, delete it there.", "此 MOD 来自游戏旁的 mods 文件夹，请到原处删除。"},
 {"Found in the mods folder beside the game and added off: %s. Turn on the ones you want, then save.", "在游戏旁的 mods 文件夹发现以下 MOD，已按停用状态加入：%s。请启用需要的项目后保存。"},

@@ -121,7 +121,7 @@ final class BuilderTools {
             else unpackZig(archive, tmp, p);
             writeText(mark(tmp), t.name + " " + t.version + " " + t.sha256);
             deleteTree(dest);
-            if (!tmp.renameTo(dest)) throw new IOException("can't move " + tmp + " to " + dest);
+            if (!tmp.renameTo(dest)) throw new IOException(String.format(Locale.ROOT, LauncherLocale.text("can't move %s to %s"), tmp, dest));
             archive.delete();
             p.step("unpack:" + t.name, 1, 1);
             p.log(t.name + ": unpacked in " + (System.currentTimeMillis() - t1) / 1000 + " s, " + (sizeOf(dest) >> 20) + " MB");
@@ -156,7 +156,7 @@ final class BuilderTools {
         }
         writeText(mark(tmp), stamp);
         deleteTree(dest);
-        if (!tmp.renameTo(dest)) throw new IOException("can't move " + tmp + " to " + dest);
+        if (!tmp.renameTo(dest)) throw new IOException(String.format(Locale.ROOT, LauncherLocale.text("can't move %s to %s"), tmp, dest));
     }
 
     /** The tool's file, whole and checked: from where an earlier try stopped (an HTTP range). */
@@ -200,7 +200,7 @@ final class BuilderTools {
             p.step("download:" + t.name, Math.min(have, t.size), t.size);
             if (part.length() == t.size && t.sha256.equals(sha256(part))) return part;
             part.delete();  // (another file, or a damaged one: once more from the start, then it's an error)
-            if (attempt >= 1) throw new IOException(t.name + ": the download doesn't match its SHA-256 (" + t.url + ")");
+            if (attempt >= 1) throw new IOException(String.format(Locale.ROOT, LauncherLocale.text("%s: the download doesn't match its SHA-256 (%s)"), t.name, t.url));
         }
     }
 
@@ -223,7 +223,7 @@ final class BuilderTools {
                 long padded = (size + 511) & ~511L;
                 if (type == 'L' || type == 'x') {  // (a GNU long name, or a pax header with "path=")
                     byte[] data = new byte[(int) size];
-                    if (!readFully(in, data)) throw new IOException("python: archive cut short");
+                    if (!readFully(in, data)) throw new IOException(LauncherLocale.text("python: archive cut short"));
                     skip(in, padded - size);
                     String text = new String(data, StandardCharsets.UTF_8);
                     if (type == 'L') longName = text.replace("\0", "");
@@ -255,7 +255,7 @@ final class BuilderTools {
                         long left = size;
                         while (left > 0) {
                             int n = in.read(buf, 0, (int) Math.min(buf.length, left));
-                            if (n < 0) throw new IOException("python: archive cut short");
+                            if (n < 0) throw new IOException(LauncherLocale.text("python: archive cut short"));
                             o.write(buf, 0, n);
                             left -= n;
                         }
@@ -267,7 +267,7 @@ final class BuilderTools {
             }
         }
         if (!new File(dest, "lib/python3.14/os.py").isFile() && !hasPython(dest))
-            throw new IOException("python: the archive has no standard library");
+            throw new IOException(LauncherLocale.text("python: the archive has no standard library"));
     }
 
     private static boolean hasPython(File dest) {
@@ -300,14 +300,14 @@ final class BuilderTools {
                 if (++count % 200 == 0) p.step("unpack:zig", count, zip.size());
             }
         }
-        if (!new File(dest, "zig").isFile()) throw new IOException("zig: the archive has no ziglang/zig");
+        if (!new File(dest, "zig").isFile()) throw new IOException(LauncherLocale.text("zig: the archive has no ziglang/zig"));
     }
 
     /** dest/name, refusing a name that would leave dest. */
     private static File safe(File dest, String name) throws IOException {
         File out = new File(dest, name);
         if (!out.getCanonicalPath().startsWith(dest.getCanonicalPath() + File.separator))
-            throw new IOException("a path outside the folder: " + name);
+            throw new IOException(LauncherLocale.text("a path outside the folder: ") + name);
         return out;
     }
 
@@ -344,13 +344,13 @@ final class BuilderTools {
         return true;
     }
 
-    private static boolean fail() throws IOException { throw new IOException("archive cut short"); }
+    private static boolean fail() throws IOException { throw new IOException(LauncherLocale.text("archive cut short")); }
 
     private static void skip(InputStream in, long n) throws IOException {
         while (n > 0) {
             long k = in.skip(n);
             if (k <= 0) {
-                if (in.read() < 0) throw new IOException("archive cut short");
+                if (in.read() < 0) throw new IOException(LauncherLocale.text("archive cut short"));
                 k = 1;
             }
             n -= k;

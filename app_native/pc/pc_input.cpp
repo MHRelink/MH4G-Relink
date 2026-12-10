@@ -19,6 +19,7 @@
 #include "imgui.h"
 #include "quick_items.h"
 #include "settings_panel.h"
+#include "settings_locale.h"
 #include "town.h"
 #include "ui.h"
 
@@ -29,7 +30,7 @@ Uint64 g_tap_until = 0;  // a key's tap on the touch screen: held until then (SD
 int g_tap_x = 0, g_tap_y = 0;
 constexpr Uint64 kTapMs = 150;  // (some of the game's frames, at any frame rate it holds)
 
-const char* L(const char* en, const char* es) { return settings_spanish() ? es : en; }
+const char* L(const char* en, const char* es) { return settings_message(settings_language(), en, es); }
 
 void help_set(bool on, const char* why) {
     if (on == g_help) return;
@@ -518,6 +519,7 @@ std::string swapped(std::string s, bool es) {
 }  // namespace
 
 const char* pc_words(const char* text) {
+    if (settings_language() == 2) return text;
     if (text == nullptr || !has_words(text)) return text;
     static std::unordered_map<std::string, std::string> kept;  // (the PC's text of each: kept, its pointer stays good)
     const bool es = settings_spanish();
@@ -528,4 +530,6 @@ const char* pc_words(const char* text) {
     return kept.emplace(key, swapped(text, es)).first->second.c_str();
 }
 
-std::string pc_words(const std::string& text) { return has_words(text.c_str()) ? swapped(text, settings_spanish()) : text; }
+std::string pc_words(const std::string& text) {
+    return settings_language() != 2 && has_words(text.c_str()) ? swapped(text, settings_spanish()) : text;
+}

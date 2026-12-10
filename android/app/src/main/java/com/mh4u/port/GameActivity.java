@@ -43,6 +43,10 @@ public class GameActivity extends SDLActivity {
     /** GameFolderActivity, the entry, checked everything in this process and started the game (startGame). */
     static volatile boolean entered;
 
+    @Override protected String localizeStartupText(String english) {
+        return LauncherLocale.text(english);
+    }
+
     @Override
     protected String[] getLibraries() {
         return new String[] { "SDL3", "main" };
@@ -67,6 +71,7 @@ public class GameActivity extends SDLActivity {
             // (Recents), a controller's USB start, another app. The entry's checks must come first (the app's folder, the
             // save folder's start gate with its in-use warning, the notices, the game's files and library), and SDL is made
             // only once in a process: this one ends at once, before the game runs, and PhoenixActivity opens the entry
+            LauncherLocale.refresh(this);
             super.onCreate(savedInstanceState);  // (Android wants it; with finish() here no surface comes, so no game)
             Log.i(TAG, "a start without the entry (" + getIntent().getAction() + ", by " + by + "): through the entry");
             Intent intent = new Intent(this, PhoenixActivity.class);
@@ -84,6 +89,7 @@ public class GameActivity extends SDLActivity {
         SaveFolder.applyPending(this);  // (Settings -> Save folder, before the game reads the save: done by the gate already)
         SaveActivity.applyPending(this);  // (an imported save, before the game reads it: done by the gate already)
         ExtraImportActivity.applyPending(this);  // (imported event quests, before the game reads its extra data)
+        LauncherLocale.refresh(this);
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         drawUnderCutout();
@@ -483,6 +489,14 @@ public class GameActivity extends SDLActivity {
             intent.putExtra(GameFolderActivity.EXTRA_CHANGE, true);
             activity.startActivity(intent);
         }
+    }
+
+    /** Settings -> Your game -> Switch game (the combined launcher). */
+    public static void showGameSelection() {
+        SDLActivity activity = mSingleton;
+        if (activity != null)
+            activity.startActivity(new Intent(activity, GameSelectionActivity.class)
+                    .putExtra(GameSelectionActivity.EXTRA_SHOW_SELECTOR, true));
     }
 
     /**

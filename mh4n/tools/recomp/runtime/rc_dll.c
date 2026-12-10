@@ -24,6 +24,9 @@ extern const u32 rc_hook_addrs[], rc_hook_count;
 extern const char *const rc_hook_names[];
 extern const u32 rc_tunable_addrs[], rc_tunable_count;
 extern const char *const rc_tunable_names[];
+#ifdef RC_HAS_CODE_CHEATS
+extern const u32 rc_code_pages[], rc_code_page_count;
+#endif
 
 /* Which runtime this library was built for, so a host can refuse another one with a clear
  * message before it calls rc_code_init: 0 = RC_PAGED, 1 = RC_NATIVE, 2 = RC_NATIVE with
@@ -38,6 +41,43 @@ extern const char *const rc_tunable_names[];
 RC_EXPORT const u32 rc_build_mode = RC_BUILD_MODE;
 
 static RHost host;
+
+#ifdef RC_HAS_CODE_CHEATS
+/* Changes happen on the guest scheduler thread, between generated basic blocks. */
+static u32 code_dirty_bits[1u << 15];
+static u32 code_dirty_count;
+u64 rc_code_epoch = 1;
+u32 rc_code_any_dirty;
+
+u32 rc_code_watch_refresh(RCodeWatch *watch) {
+    watch->dirty = 0;
+    if (host.resume) {
+        for (u32 i = 0; i < watch->count; ++i) {
+            u32 p = watch->pages[i];
+            if (code_dirty_bits[p >> 5] & (1u << (p & 31))) { watch->dirty = 1; break; }
+        }
+    }
+    watch->epoch = rc_code_epoch;
+    return watch->dirty;
+}
+
+static void set_code_page_dirty(u32 page, u32 dirty) {
+    if (page >= (1u << 20) || !host.resume) return;
+    u32 *word = &code_dirty_bits[page >> 5], mask = 1u << (page & 31);
+    if (!!(*word & mask) == !!dirty) return;
+    if (dirty) { *word |= mask; ++code_dirty_count; }
+    else { *word &= ~mask; --code_dirty_count; }
+    rc_code_any_dirty = code_dirty_count != 0;
+    ++rc_code_epoch;
+}
+
+void rc_code_resume(RCtx *ctx, u32 pc, u32 return_pc, u32 return_sp, u32 flags,
+                    const u32 *local_targets, u32 local_count,
+                    const RCodeLink *link_calls, u32 link_count) {
+    ctx->expect_next = 0;
+    host.resume(ctx, pc, return_pc, return_sp, flags, local_targets, local_count, link_calls, link_count);
+}
+#endif
 
 /* The preemption flag that RC_NATIVE builds read at every yield point (RC_TICK): the
  * host's (RHost.preempt_flag) once rc_code_init has run, a word that stays 0 for a host
@@ -56,6 +96,7 @@ static u32 slot_of(u32 key) { return (key * 0x9E3779B1u) >> 15 & slot_mask; }
 
 static void build_slots(void) {
     slots = slot_storage;
+    memset(slot_storage, 0, sizeof(slot_storage));
     slot_mask = (1u << 17) - 1;
     for (u32 i = 0; i < rc_func_count; i++) {
         u32 key = rc_func_table[i].addr | rc_func_table[i].mode, h = slot_of(key);
@@ -130,6 +171,7 @@ RC_EXPORT int rc_code_init(const RHost *h, RCodeInfo *info) {
         return 0;
     }
     host = *h;
+    if (!info) return 0;
     if (rc_func_count > (1u << 16)) return 0;   /* hash table too small */
     rc_preempt_flag = h->preempt_flag ? h->preempt_flag : &rc_no_preempt;
     build_slots();
@@ -147,5 +189,17 @@ RC_EXPORT int rc_code_init(const RHost *h, RCodeInfo *info) {
     info->tunable_addrs = rc_tunable_addrs;
     info->tunable_names = rc_tunable_names;
     info->tunable_count = rc_tunable_count;
+#ifdef RC_HAS_CODE_CHEATS
+    memset(code_dirty_bits, 0, sizeof(code_dirty_bits));
+    code_dirty_count = rc_code_any_dirty = 0;
+    ++rc_code_epoch; /* invalidate static function watches even on a second init */
+    info->code_pages = rc_code_pages;
+    info->code_page_count = rc_code_page_count;
+    info->set_code_page_dirty = set_code_page_dirty;
+#else
+    info->code_pages = 0;
+    info->code_page_count = 0;
+    info->set_code_page_dirty = 0;
+#endif
     return 1;
 }

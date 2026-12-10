@@ -1282,6 +1282,7 @@ inline constexpr GameShift kShiftsJpnMh4gV120CnText[] = {
     {0x00aebdf0u, 0x00aedc24u, -0x17150},
     {0x00aedc28u, 0x00aede08u, -0x170c8},
     {0x00aede1cu, 0x00af43f8u, -0x1707c},
+    {0x00af5250u, 0x00af5254u, -0x17030},
     {0x00af60e4u, 0x00af82c8u, -0x17098},
     {0x00af8900u, 0x00af8c1cu, -0x1715c},
     {0x00af9018u, 0x00b0158cu, -0x171e4},
@@ -1674,7 +1675,7 @@ inline constexpr GameShift kShiftsJpnMh4gV120CnData[] = {
 inline constexpr GameShifts kGameShifts[] = {
     {"eur_v110", 0x00100000u, 0x00dec734u, kShiftsEurV110Text, 77, 0x00000000u, 0x00000000u, nullptr, 0},
     {"usa_v010", 0x00100000u, 0x00dec734u, kShiftsUsaV010Text, 128, 0x00ded000u, 0x0111d128u, kShiftsUsaV010Data, 5},
-    {"jpn_mh4g_v120_cn", 0x00100000u, 0x00dec734u, kShiftsJpnMh4gV120CnText, 1305, 0x00ded000u, 0x0111d128u, kShiftsJpnMh4gV120CnData, 113},
+    {"jpn_mh4g_v120_cn", 0x00100000u, 0x00dec734u, kShiftsJpnMh4gV120CnText, 1306, 0x00ded000u, 0x0111d128u, kShiftsJpnMh4gV120CnData, 113},
 };
 
 }  // namespace Port

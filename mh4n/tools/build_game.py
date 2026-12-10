@@ -61,6 +61,7 @@ import struct
 import sys
 import urllib.request
 import zipfile
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -90,10 +91,12 @@ ID_FILES = ["tools/recompile.py", "tools/build_function_table.py", "tools/recomp
             "tools/pica_native.py", "tools/romfs_image.py", "tools/recomp/runtime/pica_native.h",
             "config/extra_entries.txt", "config/hooks.txt", "config/tunables.txt",
             "tools/game_version.py", "tools/game_profiles.py", "tools/build_game.py"]
+OPTIONAL_ID_FILES = ["tools/recomp/runtime/code_cheats.h"]
 
 
-def id_files(profile: str = "mh4u") -> list[str]:
-    return [*ID_FILES, *game_profiles.PROFILES[profile]["id_files"]]
+def id_files(profile: str = "mh4u", root: str = ROOT) -> list[str]:
+    return [*ID_FILES, *game_profiles.PROFILES[profile]["id_files"],
+            *(name for name in OPTIONAL_ID_FILES if os.path.isfile(os.path.join(root, name)))]
 
 
 def code_library_id(native: bool = True, deterministic: bool = False, root: str = ROOT, pc: bool = False,
@@ -102,7 +105,7 @@ def code_library_id(native: bool = True, deterministic: bool = False, root: str 
     matter), build mode and launcher profile. The same inputs give the same id on every machine.
     `pc` additionally hashes PC_TARGET for the PC app's library (--pc)."""
     h = hashlib.sha256()
-    for name in id_files(profile):
+    for name in id_files(profile, root):
         h.update(name.encode() + b"\0")
         with open(os.path.join(root, name), "rb") as f:
             h.update(f.read().replace(b"\r", b""))
@@ -570,6 +573,7 @@ def main(argv=None) -> int:
 
     used, changes_code = [], False
     unmodded_code = code
+    game_text = (header.text.address, header.text.size, zlib.crc32(code[:header.text.size]))
     mod_code = None          # a code mod's exheader.bin and the version its code is made from
     folders = mod_folders(args, program_id)
     if folders:
@@ -606,8 +610,7 @@ def main(argv=None) -> int:
                     print(f"  after the code, in its last page: {cave} bytes changed (new code)")
             changes_code = code_mods.changed_bytes(code, modded, 0, header.text.padded_size) > 0
             if changes_code:
-                print("  the mod changes the game's code: this library runs only with the same mod in "
-                      "Azahar's mods folder (build again after adding, changing or removing it)")
+                print("  the mod changes the game's code: native runtime mods apply at startup without rebuilding")
             code = modded
         if mod_code is not None:
             header = mod_code.header
@@ -685,7 +688,7 @@ def main(argv=None) -> int:
     with open(os.path.join(out, "src", game_version.SOURCE_NAME), "w", encoding="ascii", newline=chr(10)) as f:
         f.write(game_version.version_source((version or {}).get("key", "unknown"),
                                             code_library_id(args.native, args.deterministic, pc=args.pc,
-                                                            profile=args.profile), table, ext))
+                                                            profile=args.profile), table, ext, game_text))
     if table:
         print(f"game version {version.get('key')}: {len(table)} of the port's addresses moved to it")
 

@@ -106,7 +106,9 @@ enum { RC_TRAP_UNDEF = 1, RC_TRAP_UNSUPPORTED = 2, RC_TRAP_BKPT = 3, RC_TRAP_BAD
 
 /* Recompiled code can also be built as a shared library (runtime/rc_dll.c) and loaded by
  * the host at run time; it then gets the callbacks above from this table. */
-#define RC_HOST_VERSION 6
+#define RC_HOST_VERSION 7
+enum { RC_RESUME_MRET = 1 };
+typedef struct RCodeLink { u32 pc, return_pc; } RCodeLink;
 typedef struct RHost {
     u32 version;            /* RC_HOST_VERSION */
     u32 ctx_size;           /* sizeof(RCtx) as the host sees it */
@@ -123,6 +125,10 @@ typedef struct RHost {
      * builds) = no preemption requests: the library uses a flag that stays 0. The pointed-to
      * word must stay valid for as long as the library is loaded. */
     volatile u32 *preempt_flag;
+    /* Execute modified guest instructions until this generated function returns. */
+    void (*resume)(RCtx *ctx, u32 pc, u32 return_pc, u32 return_sp, u32 flags,
+                   const u32 *local_targets, u32 local_count,
+                   const RCodeLink *link_calls, u32 link_count);
 } RHost;
 
 /* Hooks: native code that wraps or replaces a recompiled function. A hook gets the guest
@@ -146,6 +152,9 @@ typedef struct RCodeInfo {
     const u32 *tunable_addrs;  /* the instruction whose immediate each one replaces, sorted */
     const char *const *tunable_names;
     u32 tunable_count;
+    const u32 *code_pages;    /* sorted 4 KiB page numbers used by generated code */
+    u32 code_page_count;
+    void (*set_code_page_dirty)(u32 page, u32 dirty);
 } RCodeInfo;
 
 /* exported by a code library under this name; returns 0 if the host doesn't match */
@@ -156,6 +165,22 @@ typedef int (*RCodeInit)(const RHost *host, RCodeInfo *info);
 #define RC_INLINE static __forceinline
 #else
 #define RC_INLINE static inline __attribute__((always_inline))
+#endif
+
+/* Removing the optional module leaves the ordinary generated execution path intact. */
+#if defined(__has_include)
+#if __has_include("code_cheats.h")
+#include "code_cheats.h"
+#endif
+#endif
+#ifndef RC_CODE_WATCH
+#define RC_CODE_WATCH(id, ...)
+#define RC_CODE_TARGETS(id, ...)
+#define RC_CODE_LINKS(id, ...)
+#define RC_CODE_ORIGINAL(id, ...)
+#define RC_CODE_SPANS(id, ...)
+#define RC_CODE_GUARD(id, pc, ret, sp, flags, targets, count, links, link_count, credit) ((void)0)
+#define RC_CODE_HOOK_GUARD(id, pc, ret, sp, flags, targets, count, links, link_count, spans) ((void)0)
 #endif
 
 #define R(n) (ctx->r[n])
@@ -645,7 +670,7 @@ RC_INLINE double rc_d2d(u32 fpscr, u64 a) { return u2d(RC_IN64(fpscr, a)); }
  * previous function runs into without a call, that function's own return address. Returns
  * leave their target in r15, so whoever made the outermost call can check where the guest
  * really went (tail calls return through their callee). */
-#define RC_ENTRY() u32 rc_entry_lr = ctx->r[14]; \
+#define RC_ENTRY() u32 rc_entry_lr = ctx->r[14], rc_entry_sp = ctx->r[13]; \
     if (ctx->expect_next) { rc_entry_lr = ctx->expect_next; ctx->expect_next = 0; }
 #define RC_FALL_EXPECT() (ctx->expect_next = rc_entry_lr)
 

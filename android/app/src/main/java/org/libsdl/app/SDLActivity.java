@@ -320,6 +320,9 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
         return new String[0];
     }
 
+    /** Applications may translate startup notices without changing SDL's loading logic. */
+    protected String localizeStartupText(String english) { return english; }
+
     public static void initialize() {
         // The static nature of the singleton and Android quirkyness force us to initialize everything here
         // Otherwise, when exiting the app and returning to it, these variables *keep* their pre exit values
@@ -396,19 +399,20 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
             String version = nativeGetVersion();
             if (!version.equals(expected_version)) {
                 mBrokenLibraries = true;
-                errorMsgBrokenLib = "SDL C/Java version mismatch (expected " + expected_version + ", got " + version + ")";
+                errorMsgBrokenLib = String.format(Locale.ROOT,
+                        localizeStartupText("SDL C/Java version mismatch (expected %s, got %s)"), expected_version, version);
             }
         }
 
         if (mBrokenLibraries) {
             mSingleton = this;
             AlertDialog.Builder dlgAlert  = new AlertDialog.Builder(this);
-            dlgAlert.setMessage("An error occurred while trying to start the application. Please try again and/or reinstall."
+            dlgAlert.setMessage(localizeStartupText("An error occurred while trying to start the application. Please try again and/or reinstall.")
                   + System.getProperty("line.separator")
                   + System.getProperty("line.separator")
-                  + "Error: " + errorMsgBrokenLib);
-            dlgAlert.setTitle("SDL Error");
-            dlgAlert.setPositiveButton("Exit",
+                  + localizeStartupText("Error: ") + errorMsgBrokenLib);
+            dlgAlert.setTitle(localizeStartupText("SDL Error"));
+            dlgAlert.setPositiveButton(localizeStartupText("Exit"),
                 new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog,int id) {

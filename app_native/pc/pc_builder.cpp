@@ -34,6 +34,7 @@
 
 #include "app_version.h"
 #include "pc_app.h"
+#include "pc_profile.h"
 #include "unzip.h"
 
 const char* const pcb_stage_names[PCB_STAGES] = {"tools", "extract", "recompile", "compile", "install"};
@@ -282,7 +283,9 @@ DWORD WINAPI info_thread(void* arg) {
         in_root(p, MAX_PATH, L"state.txt");
         in.interrupted = read_text(p, text, sizeof text) && !strncmp(text, "running", 7);
         wchar_t zig_cc[MAX_PATH];
-        wjoin(p, MAX_PATH, g_exe_dir, L"builder_tools.zip");
+        wchar_t tools_zip[MAX_PATH];
+        from_utf8(pc_profile().tools_zip, tools_zip, MAX_PATH);
+        wjoin(p, MAX_PATH, g_exe_dir, tools_zip);
         wjoin(zig_cc, MAX_PATH, g_exe_dir, L"zigcc.exe");
         in.scripts_ok = exists(p) && exists(zig_cc);
         to_utf8(g_root, in.where, sizeof in.where);
@@ -697,15 +700,17 @@ Result install_tool(const Tool* t) {
 Result install_scripts() {
     Result r;
     wchar_t zip[MAX_PATH], dest[MAX_PATH], tmp[MAX_PATH], mark[MAX_PATH], zig_cc[MAX_PATH];
-    wjoin(zip, MAX_PATH, g_exe_dir, L"builder_tools.zip");
+    wchar_t tools_zip[MAX_PATH];
+    from_utf8(pc_profile().tools_zip, tools_zip, MAX_PATH);
+    wjoin(zip, MAX_PATH, g_exe_dir, tools_zip);
     wjoin(zig_cc, MAX_PATH, g_exe_dir, L"zigcc.exe");
     WIN32_FILE_ATTRIBUTE_DATA a;
     if (!GetFileAttributesExW(zip, GetFileExInfoStandard, &a) || !exists(zig_cc)) {
-        why(&r, "builder_tools.zip or zigcc.exe is not beside MH4U.exe: unzip all of the program's zip again");
+        why(&r, "%s or zigcc.exe is not beside the launcher: unzip all of the program's zip again", pc_profile().tools_zip);
         return r;
     }
     char stamp[200], text[200];
-    snprintf(stamp, sizeof stamp, "%s %s %lu %lu %lu", MH4U_APP_VERSION, MH4U_PC_CODE_ID, a.nFileSizeLow,
+    snprintf(stamp, sizeof stamp, "%s %s %lu %lu %lu", MH4U_APP_VERSION, pc_profile().library_id, a.nFileSizeLow,
              a.ftLastWriteTime.dwLowDateTime, a.ftLastWriteTime.dwHighDateTime);
     in_root(dest, MAX_PATH, L"scripts");
     wjoin(mark, MAX_PATH, dest, L".installed");
@@ -862,8 +867,9 @@ int run_build(const StartArg* a, int jobs, RunOut* o) {
     _snwprintf(cache, MAX_PATH, L"%ls\\zig-cache", work);
     mkdirs(tmp);
     _snwprintf(njobs, 16, L"%d", jobs);
-    wchar_t id[32];
-    MultiByteToWideChar(CP_UTF8, 0, MH4U_PC_CODE_ID, -1, id, 32);
+    wchar_t id[32], profile[16];
+    MultiByteToWideChar(CP_UTF8, 0, pc_profile().library_id, -1, id, 32);
+    MultiByteToWideChar(CP_UTF8, 0, pc_profile().key, -1, profile, 16);
     static wchar_t cmd[16384];
     cmd[0] = 0;
     // (MH4U_BUILDER_DEST, a test: the library into that folder, not the game folder, which is only read then)
@@ -871,7 +877,7 @@ int run_build(const StartArg* a, int jobs, RunOut* o) {
     if (!GetEnvironmentVariableW(L"MH4U_BUILDER_DEST", dest, MAX_PATH) || !dest[0]) wcscpy(dest, a->game);
     const wchar_t* args[] = {py,     L"-X",     L"utf8",  L"-u",     script, L"--update", a->update, L"--game", a->base,
                              L"--work", work,   L"--dest", dest,     L"--cc", zig_cc,     L"--jobs",  njobs,     L"--clean",
-                             L"--expect-id", id};
+                             L"--expect-id", id, L"--profile", profile};
     for (const wchar_t* arg : args) add_arg(cmd, 16384, arg);
     if (a->mods_flag[0] && is_dir(a->mods)) add_arg(cmd, 16384, a->mods_flag), add_arg(cmd, 16384, a->mods);
     char cmd8[16384 * 3];
@@ -1020,9 +1026,9 @@ DWORD WINAPI build_thread(void* arg) {
     MEMORYSTATUSEX m{};
     m.dwLength = sizeof m;
     GlobalMemoryStatusEx(&m);
-    say("MH4U builder (PC) %s, %04d-%02d-%02d %02d:%02d, %lu cores, %llu MB of memory, code library id %s", MH4U_APP_VERSION,
+    say("%s builder (PC) %s, %04d-%02d-%02d %02d:%02d, %lu cores, %llu MB of memory, code library id %s", pc_profile().name, MH4U_APP_VERSION,
         now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, (unsigned long)GetActiveProcessorCount(ALL_PROCESSOR_GROUPS),
-        (unsigned long long)(m.ullTotalPhys >> 20), MH4U_PC_CODE_ID);
+        (unsigned long long)(m.ullTotalPhys >> 20), pc_profile().library_id);
     say("game folder %s", a->game8);
     char root8[MAX_PATH * 3];
     to_utf8(g_root, root8, sizeof root8);
@@ -1039,7 +1045,7 @@ DWORD WINAPI build_thread(void* arg) {
     if (!r.ok) {
         bool space = strstr(r.why, "disk may be full") != nullptr || strstr(r.why, "needed while it builds") != nullptr;
         if (g_cancel) finish(PCB_CANCELLED, "", "", 0);
-        else finish(PCB_FAILED, space ? "space" : strstr(r.why, "builder_tools.zip") ? "tools" : "download", r.why, 0);
+        else finish(PCB_FAILED, space ? "space" : strstr(r.why, "builder_tools_") ? "tools" : "download", r.why, 0);
     } else {
         say("tools: python %s, zig %s", PYTHON.version, ZIG.version);
         set_stage(1);
@@ -1119,17 +1125,25 @@ int pcb_tail(char (*lines)[160], int max) {
 }
 
 bool pcb_running() { return g_busy != 0; }
-const char* pcb_wanted_id() { return MH4U_PC_CODE_ID; }
+const char* pcb_wanted_id() { return pc_profile().library_id; }
 
 namespace {
 // A mod folder (a title folder in it, or exefs) with a code patch or a whole code.bin (BuilderActivity.hasCode)
 bool has_code(const std::filesystem::path& dir) {
-    std::error_code ec;
-    for (const char* t : {"", "0004000000126300", "0004000E00126300", "0004000e00126300", "0004000000126100", "0004000E00126100",
-                          "000400000011D700", "000400000011d700", "0004000E0011D700", "0004000e0011D700",
-                          "0004000E0011d700", "0004000e0011d700"})
+    const auto code_files = [](const std::filesystem::path& root) {
+        std::error_code ec;
         for (const char* f : {"exefs/code.ips", "exefs/code.bps", "exefs/code.bin", "code.ips", "code.bps", "code.bin"})
-            if (std::filesystem::is_regular_file(dir / t / f, ec)) return true;
+            if (std::filesystem::is_regular_file(root / f, ec)) return true;
+        return false;
+    };
+    if (code_files(dir)) return true;
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        const std::u8string u = it->path().filename().u8string();
+        const std::string title(u.begin(), u.end());
+        if (title.size() != 16 || title.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) continue;
+        if (pc_profile().accepts_title(std::strtoull(title.c_str(), nullptr, 16)) && code_files(it->path())) return true;
+    }
     return false;
 }
 // The mods of a mods folder (one folder each) that change the game's code (BuilderActivity.codeMods)
@@ -1155,18 +1169,19 @@ std::filesystem::path u8path(const std::string& s) { return std::filesystem::pat
 }  // namespace
 
 std::vector<PcbMods> pcb_mod_choices(const std::string& folder, const std::string& user) {
-    std::vector<PcbMods> out;
+    std::vector<PcbMods> out{{"", "", ""}};
     const std::filesystem::path from = u8path(folder) / "mods";
     std::string in_folder = code_mods(from);
     if (has_code(from)) in_folder = "mods/" + std::string(in_folder.empty() ? "" : ", ") + in_folder;
     if (!in_folder.empty()) out.push_back({"--game-mods", folder + "/mods", in_folder});
     if (const std::string added = code_mods(u8path(user) / "load" / "mods"); !added.empty())
         out.push_back({"--user-mods", user, added});
-    out.push_back({"", "", ""});
     return out;
 }
 
 bool pcb_start(const std::string& folder, const std::string& base, const std::string& update, const PcbMods& mods) {
+    const auto checked = pc_look_at_folder(folder, false);
+    if ((!checked.problem.empty() && !checked.library_problem) || checked.base != base || checked.update != update) return false;
     pcb_init();
     if (InterlockedCompareExchange(&g_busy, 1, 0)) return false;
     auto* a = new StartArg{};

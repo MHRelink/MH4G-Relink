@@ -3,6 +3,7 @@
 // address and the stack pointer that end an interpreted call. The instruction handlers are generated C.
 #include "interp.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -47,6 +48,11 @@ Interpreter::Interpreter(CodeHost& host, volatile u32* preempt_flag, std::string
 
 void Interpreter::Install() {
     host_.SetMissingFunctionHandler([this](RCtx& ctx, u32 target) { Run(ctx, target); });
+    host_.SetPatchedFunctionHandler([this](RCtx& ctx, u32 pc, u32 return_pc, u32 return_sp, u32 flags,
+                                          const u32* local_targets, u32 local_count,
+                                          const RCodeLink* link_calls, u32 link_count) {
+        Resume(ctx, pc, return_pc, return_sp, flags, local_targets, local_count, link_calls, link_count);
+    });
 }
 
 void Interpreter::AppendEntry(u32 target) {
@@ -114,6 +120,18 @@ void Interpreter::Run(RCtx& ctx, u32 target) {
     const u32 return_to = ctx.expect_next ? ctx.expect_next : ctx.r[14];
     ctx.expect_next = 0;
     const u32 return_sp = ctx.r[13];
+    RunUntil(ctx, target, return_to, return_sp, 0, nullptr, 0, nullptr, 0, false);
+}
+
+void Interpreter::Resume(RCtx& ctx, u32 pc, u32 return_pc, u32 return_sp, u32 flags,
+                         const u32* local_targets, u32 local_count, const RCodeLink* link_calls, u32 link_count) {
+    ctx.expect_next = 0;
+    RunUntil(ctx, pc, return_pc, return_sp, flags, local_targets, local_count, link_calls, link_count, true);
+}
+
+void Interpreter::RunUntil(RCtx& ctx, u32 target, u32 return_to, u32 return_sp, u32 flags,
+                           const u32* local_targets, u32 local_count,
+                           const RCodeLink* link_calls, u32 link_count, bool dispatch_calls) {
     const bool tick_budget =
         charge_budget_.value_or(host_.Library() != nullptr && host_.Library()->Deterministic());
 
@@ -121,7 +139,8 @@ void Interpreter::Run(RCtx& ctx, u32 target) {
     rc_apply_rounding(ctx.fpscr);  // the host FPU follows FPSCR while guest code runs
     for (;;) {
         const u32 pc = ctx.r[15];
-        if (ih_step(&ctx) & kUnpredictable) {
+        const u32 events = ih_step(&ctx);
+        if (events & kUnpredictable) {
             const bool thumb = (pc & 1u) != 0;
             const u32 address = pc & ~1u;
             u32 word = 0;
@@ -129,8 +148,20 @@ void Interpreter::Run(RCtx& ctx, u32 target) {
             NoteUnpredictable(address, thumb, word);
         }
         ++instructions_;
-        if (ctx.r[15] == return_to && ctx.r[13] >= return_sp) {
-            break;
+        const RCodeLink* linked = nullptr;
+        if (link_count != 0 && (events & (kInstructionBranch | kInstructionReturn)) != 0 &&
+            (events & kInstructionDirectReturn) == 0) {
+            const RCodeLink* it = std::lower_bound(link_calls, link_calls + link_count, pc,
+                [](const RCodeLink& call, u32 address) { return call.pc < address; });
+            if (it != link_calls + link_count && it->pc == pc &&
+                ctx.r[14] == it->return_pc && ctx.r[15] != it->return_pc) {
+                linked = it;
+            }
+        }
+        const bool called = dispatch_calls && ((events & kInstructionCall) != 0 || linked != nullptr);
+        if (called) {
+            // Keep clean callees and native hooks compiled; their own guards handle changed code.
+            host_.Call(*CodeHost::CurrentThread(), ctx.r[15]);
         }
         // Unlike recompiled code, which checks at the start of a basic block, this check follows every
         // instruction, so it can fall between an LDREX and its STREX. A thread that other threads displaced may find the word it
@@ -145,6 +176,16 @@ void Interpreter::Run(RCtx& ctx, u32 target) {
         } else if (__atomic_load_n(preempt_flag_, __ATOMIC_RELAXED) != 0) {
             CodeHostCallbacks::Budget(&ctx);
             ctx.excl_valid = 0;
+        }
+        if (ctx.r[15] == return_to && ctx.r[13] >= return_sp) {
+            break;
+        }
+        // RVCT helpers return into inline descriptors after LR, or unwind their caller too.
+        // An indirect jump that remains in this helper is still part of its frame.
+        if (!called && (flags & RC_RESUME_MRET) != 0 && (events & kInstructionReturn) != 0 &&
+            ctx.r[13] >= return_sp &&
+            (local_count == 0 || !std::binary_search(local_targets, local_targets + local_count, ctx.r[15]))) {
+            break;
         }
     }
 }

@@ -269,19 +269,19 @@ final class DlcImport {
         switch (state) {
             case "encrypted":
                 return t("está cifrado. El juego solo puede leer una copia descifrada, la tuya (un .cia descifrado, o el DLC como Azahar instala un .cia descifrado). La app no descifra nada.",
-                         "is encrypted. The game can only read a decrypted copy of your own (a decrypted .cia, or the DLC as Azahar installs a decrypted .cia). The app decrypts nothing.");
+                         LauncherLocale.text("is encrypted. The game can only read a decrypted copy of your own (a decrypted .cia, or the DLC as Azahar installs a decrypted .cia). The app decrypts nothing."));
             case "compressed":
                 return t("está comprimido por Azahar (la opción de comprimir los CIA instalados). Apaga esa opción en Azahar e instala el DLC de nuevo, o elige el .cia descifrado.",
-                         "was compressed by Azahar (its option to compress installed CIA content). Turn that option off in Azahar and install the DLC again, or choose the decrypted .cia.");
+                         LauncherLocale.text("was compressed by Azahar (its option to compress installed CIA content). Turn that option off in Azahar and install the DLC again, or choose the decrypted .cia."));
             case "notncch":
                 return t("no se puede leer: Azahar lo guardó cifrado para su propia consola, o la copia está dañada. Usa el .cia descifrado, el tuyo.",
-                         "can't be read: Azahar stored it encrypted for its own console, or the copy is damaged. Use your own decrypted .cia.");
+                         LauncherLocale.text("can't be read: Azahar stored it encrypted for its own console, or the copy is damaged. Use your own decrypted .cia."));
             case "noromfs":
-                return t("no tiene datos (RomFS).", "has no data (RomFS).");
+                return t("no tiene datos (RomFS).", LauncherLocale.text("has no data (RomFS)."));
             case "short":
-                return t("termina antes de tiempo (¿una copia cortada?).", "ends too early (a copy cut short?).");
+                return t("termina antes de tiempo (¿una copia cortada?).", LauncherLocale.text("ends too early (a copy cut short?)."));
             default:
-                return t("no está.", "is not there.");
+                return t("no está.", LauncherLocale.text("is not there."));
         }
     }
 
@@ -299,14 +299,14 @@ final class DlcImport {
         String low = t.low();
         if (!Arrays.asList(SaveFolder.TITLES).contains(low))
             t.problem = t("El DLC " + t.id() + " no corresponde a este iniciador de " + GameProfile.NAME + ".",
-                          "The DLC " + t.id() + " does not belong to this " + GameProfile.NAME + " launcher.");
+                          LauncherLocale.text("The DLC ") + t.id() + LauncherLocale.text(" does not belong to this ") + GameProfile.NAME + LauncherLocale.text(" launcher."));
         else if (!low.equals(game))
             t.problem = t("Ese DLC es de la versión " + (low.equals("00126100") ? "europea" : low.equals("0011d700") ? "japonesa" : "de EE. UU.") + " y tu juego es de otra región: solo sirve el de la misma región.",
-                          "That DLC is for the " + (low.equals("00126100") ? "European" : low.equals("0011d700") ? "Japanese" : "USA") + " game and yours is another region's: only the same region's works.");
+                          LauncherLocale.text("That DLC is for the ") + (low.equals("00126100") ? LauncherLocale.text("European") : low.equals("0011d700") ? LauncherLocale.text("Japanese") : LauncherLocale.text("USA")) + LauncherLocale.text(" game and yours is another region's: only the same region's works."));
         else if (t.readable == 0)
-            t.problem = t("El DLC " + t.id() + " ", "The DLC " + t.id() + " ") + why(firstState != null ? firstState : "missing");
+            t.problem = t("El DLC " + t.id() + " ", LauncherLocale.text("The DLC ") + t.id() + " ") + why(firstState != null ? firstState : "missing");
         else if (firstState != null)  // some contents can be read, some can't: one bad copy, refused as a whole
-            t.problem = t("En el DLC " + t.id() + " hay contenido que ", "Part of the DLC " + t.id() + " ") + why(firstState);
+            t.problem = t("En el DLC " + t.id() + " hay contenido que ", LauncherLocale.text("Part of the DLC ") + t.id() + " ") + why(firstState);
         else
             t.problem = null;
     }
@@ -326,7 +326,7 @@ final class DlcImport {
         File work = new File(place.getParentFile(), t.low() + ".importing");
         SaveFolder.deleteTree(work);
         File content = new File(work, "content");
-        if (!content.mkdirs()) throw new IOException("couldn't make " + content);
+        if (!content.mkdirs()) throw new IOException(LauncherLocale.text("couldn't make ") + content);
         long[] done = {0};
         boolean sub = inSubfolder(t);
         try {
@@ -353,10 +353,10 @@ final class DlcImport {
             }
             File old = new File(place.getParentFile(), t.low() + ".old");
             SaveFolder.deleteTree(old);
-            if (place.exists() && !place.renameTo(old)) throw new IOException("couldn't move " + place + " aside");
+            if (place.exists() && !place.renameTo(old)) throw new IOException(LauncherLocale.text("couldn't move ") + place + LauncherLocale.text(" aside"));
             if (!work.renameTo(place)) {
                 old.renameTo(place);
-                throw new IOException("couldn't put " + work + " in place");
+                throw new IOException(LauncherLocale.text("couldn't put ") + work + LauncherLocale.text(" in place"));
             }
             SaveFolder.deleteTree(old);
         } catch (IOException e) {
@@ -370,13 +370,13 @@ final class DlcImport {
 
     private static void writePart(RandomAccessFile f, long at, long size, File to, long[] done, long total, Progress p) throws IOException {
         File parent = to.getParentFile();
-        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException("couldn't make " + parent);
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException(LauncherLocale.text("couldn't make ") + parent);
         byte[] buf = new byte[1 << 16];
         f.seek(at);
         try (FileOutputStream out = new FileOutputStream(to)) {
             for (long left = size; left > 0; ) {
                 int n = f.read(buf, 0, (int) Math.min(buf.length, left));
-                if (n <= 0) throw new IOException("short read in " + to.getName());
+                if (n <= 0) throw new IOException(LauncherLocale.text("short read in ") + to.getName());
                 out.write(buf, 0, n);
                 left -= n;
                 done[0] += n;

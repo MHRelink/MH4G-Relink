@@ -27,7 +27,7 @@
 // The generated handlers and dispatcher (C linkage, build/<...>/ih_handlers.c).
 extern "C" {
 // Runs the instruction at ctx->r[15] (bit 0 set: Thumb) and leaves the next address there. Returns
-// kUnpredictable when the word is one the architecture leaves UNPREDICTABLE and the nearest defined form ran.
+// event bits: kUnpredictable for an UNPREDICTABLE encoding, kInstructionReturn for an executed return/indirect jump.
 mh4n::u32 ih_step(RCtx* ctx);
 // The route the dispatcher takes for an ARM word, or for a Thumb halfword with the following one in the
 // upper half (only a BL / BLX prefix looks at it): an index into ih_route_names, 0 or the last for a word
@@ -45,6 +45,10 @@ extern const mh4n::u32 ih_route_count;
 namespace mh4n {
 
 inline constexpr u32 kUnpredictable = 1;
+inline constexpr u32 kInstructionReturn = 2;
+inline constexpr u32 kInstructionCall = 4;
+inline constexpr u32 kInstructionDirectReturn = 8;
+inline constexpr u32 kInstructionBranch = 16;
 
 class Interpreter {
 public:
@@ -64,6 +68,9 @@ public:
     // The missing-function handler: runs the code at `target` (Thumb bit set as in the function table)
     // until it returns. On the guest thread's fiber, in the host's FPU mode (the CodeHost sets that up).
     void Run(RCtx& ctx, u32 target);
+    // Resume the remainder of a changed AOT frame without reporting a missing function.
+    void Resume(RCtx& ctx, u32 pc, u32 return_pc, u32 return_sp, u32 flags,
+                const u32* local_targets, u32 local_count, const RCodeLink* link_calls, u32 link_count);
 
     // Entries interpreted so far (with the Thumb bit), in the order they were first entered.
     const std::vector<u32>& Entries() const { return entries_; }
@@ -72,6 +79,9 @@ public:
     const std::vector<u32>& UnpredictableAddresses() const { return unpredictable_; }
 
 private:
+    void RunUntil(RCtx& ctx, u32 target, u32 return_pc, u32 return_sp, u32 flags,
+                  const u32* local_targets, u32 local_count, const RCodeLink* link_calls, u32 link_count,
+                  bool dispatch_calls);
     void NoteEntry(u32 target, u32 lr);
     void NoteUnpredictable(u32 pc, bool thumb, u32 word);
     void AppendEntry(u32 target);

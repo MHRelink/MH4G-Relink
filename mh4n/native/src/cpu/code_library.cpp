@@ -22,6 +22,7 @@
 #include "callbacks.h"
 #include "mh4n/cpu.h"
 #include "mh4n/crc32.h"
+#include "mh4n/memory.h"
 #include "recomp_c.h"  // last: it defines macros
 
 namespace mh4n {
@@ -112,6 +113,10 @@ u32 HostSlowRead(RCtx* ctx, u32 address, u32 size) { return CodeHostCallbacks::S
 void HostSlowWrite(RCtx* ctx, u32 address, u32 value, u32 size) {
     CodeHostCallbacks::SlowWrite(ctx, address, value, size);
 }
+void HostResume(RCtx* ctx, u32 pc, u32 return_pc, u32 return_sp, u32 flags,
+                const u32* local_targets, u32 local_count, const RCodeLink* link_calls, u32 link_count) {
+    CodeHostCallbacks::Resume(ctx, pc, return_pc, return_sp, flags, local_targets, local_count, link_calls, link_count);
+}
 }
 
 }  // namespace
@@ -165,7 +170,7 @@ std::unique_ptr<CodeLibrary> CodeLibrary::Load(const std::string& path, bool det
     }
 
     const RHost host{RC_HOST_VERSION, sizeof(RCtx), HostCall,       HostSvc,       HostTrap,
-                     HostBadReturn,   HostBudget,   HostSlowRead,   HostSlowWrite, preempt_flag};
+                     HostBadReturn,   HostBudget,   HostSlowRead,   HostSlowWrite, preempt_flag, HostResume};
     auto info = std::make_unique<RCodeInfo>();
     if (!init(&host, info.get())) {
         return fail(fmt::format("{} was built against a different recomp.h (host version or context "
@@ -179,7 +184,58 @@ std::unique_ptr<CodeLibrary> CodeLibrary::Load(const std::string& path, bool det
     library->handle_ = handle;
     library->info_ = std::move(info);
     library->ReadGameVersion();
+    if (!library->ReadCodePages(&message)) return nullptr;
     return library;
+}
+
+bool CodeLibrary::ReadCodePages(std::string* error) {
+    const auto* crc = static_cast<const u32*>(FindSymbol(handle_, "rc_code_page_crc32"));
+    if (crc == nullptr || info_->code_page_count == 0) return true;
+    const u32 count = info_->code_page_count;
+    const u32* pages = info_->code_pages;
+    if (count > kManagedEnd / kPageSize || pages == nullptr || info_->set_code_page_dirty == nullptr ||
+        !std::is_sorted(pages, pages + count) ||
+        std::adjacent_find(pages, pages + count) != pages + count || pages[count - 1] >= kManagedEnd / kPageSize) {
+        *error = fmt::format("{} has invalid code-page metadata", path_);
+        return false;
+    }
+    code_page_crc32_.assign(crc, crc + count);
+    return true;
+}
+
+bool CodeLibrary::SupportsRuntimeMods() const { return !code_page_crc32_.empty(); }
+
+bool CodeLibrary::CodePageMatches(const GuestMemory& memory, u32 page) const {
+    if (!SupportsRuntimeMods()) return false;
+    const u32* first = info_->code_pages;
+    const u32* end = first + info_->code_page_count;
+    const u32* found = std::lower_bound(first, end, page);
+    return found != end && *found == page && memory.IsMapped(page * kPageSize, kPageSize) &&
+           Crc32(memory.Base() + page * kPageSize, kPageSize) == code_page_crc32_[found - first];
+}
+
+bool CodeLibrary::PrepareCodePages(const GuestMemory& memory, std::string* error, bool allow_modified) const {
+    if (!SupportsRuntimeMods()) {
+        if (error) *error = fmt::format("{} has no runtime code-mod baseline", path_);
+        return false;
+    }
+    for (u32 i = 0; i < info_->code_page_count; ++i) {
+        const u32 page = info_->code_pages[i];
+        if (!memory.IsMapped(page * kPageSize, kPageSize)) {
+            if (error) *error = fmt::format("the code library's dependency page at {:08X} is not mapped",
+                                            page * kPageSize);
+            return false;
+        }
+        if (!allow_modified && !CodePageMatches(memory, page)) {
+            if (error) *error = "runtime code mods need the instruction interpreter in this build";
+            return false;
+        }
+    }
+    for (u32 i = 0; i < info_->code_page_count; ++i) {
+        const u32 page = info_->code_pages[i];
+        info_->set_code_page_dirty(page, CodePageMatches(memory, page) ? 0 : 1);
+    }
+    return true;
 }
 
 void CodeLibrary::ReadGameVersion() {
@@ -204,6 +260,9 @@ void CodeLibrary::ReadGameVersion() {
     ext_base_ = symbol32("rc_ext_base");
     ext_size_ = symbol32("rc_ext_size");
     ext_crc32_ = symbol32("rc_ext_crc32");
+    base_text_base_ = symbol32("rc_game_text_base");
+    base_text_size_ = symbol32("rc_game_text_size");
+    base_text_crc32_ = symbol32("rc_game_text_crc32");
 }
 
 namespace {

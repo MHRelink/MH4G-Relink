@@ -46,9 +46,9 @@ void pcb_snapshot(PcbJob* out);
 // The build's last lines (not its @@ ones), newest last: up to max, each up to 160 bytes; how many
 int pcb_tail(char (*lines)[160], int max);
 void pcb_info(PcbInfo* out);
-// The code mods a build can take (Android's BuilderActivity, the same choices in the same order): the game folder's mods/
+// The code mods a build can take (Android's BuilderActivity): none first, then the game folder's mods/
 // (what the program copies to its user folder at each start), the code mods in the user folder's load/mods (those of the
-// game folder and those added in the settings, as they are on), or none (always last). `what`: the mods' names.
+// game folder and those added in the settings, as they are on). Mods normally apply at startup. `what`: their names.
 struct PcbMods {
     std::string flag, path;  // pc_build.py's --game-mods FOLDER or --user-mods USER; "" none
     std::string what;        // the mods' names ("" none)

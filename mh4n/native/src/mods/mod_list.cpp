@@ -90,6 +90,10 @@ void RecordRunning(Runtime& rt) {
         g_library.text_base = library->TextBase();
         g_library.text_size = library->TextSize();
         g_library.text_crc32 = library->TextCrc32();
+        g_library.runtime_mods = library->SupportsRuntimeMods() && library->BaseTextSize() != 0;
+        g_library.base_text_base = library->BaseTextBase();
+        g_library.base_text_size = library->BaseTextSize();
+        g_library.base_text_crc32 = library->BaseTextCrc32();
     }
     if (!rt.UserFolder().empty() && g_program_id != 0) {
         const std::string folder = Folder(rt.UserFolder());
@@ -285,6 +289,13 @@ CodeCheck CheckCode(const std::string& game_folder, const std::vector<Mod>& mods
         check.error = error;
         return check;
     }
+    if (header.text.size > code.size()) {
+        check.error = "the code is shorter than its text segment";
+        return check;
+    }
+    const bool base_matches = header.text.address == library.base_text_base &&
+                              header.text.size == library.base_text_size &&
+                              Crc32(code.data(), header.text.size) == library.base_text_crc32;
     const code_patch::Outcome outcome = ApplyCode(mods, code, 0);
     if (!outcome.ok) {
         check.error = outcome.error + (outcome.detail.empty() ? "" : " (" + outcome.detail + ")");
@@ -310,8 +321,11 @@ CodeCheck CheckCode(const std::string& game_folder, const std::vector<Mod>& mods
         check.error = "the code is shorter than its text segment";
         return check;
     }
-    check.matches = header.text.address == library.text_base && size == library.text_size &&
-                    Crc32(code.data(), size) == library.text_crc32;
+    check.matches = library.runtime_mods
+                        ? base_matches && header.text.address == library.text_base &&
+                              header.text.size == library.base_text_size
+                        : header.text.address == library.text_base && size == library.text_size &&
+                              Crc32(code.data(), size) == library.text_crc32;
     return check;
 }
 
