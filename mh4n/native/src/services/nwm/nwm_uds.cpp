@@ -100,6 +100,7 @@
 #include "mh4n/clock.h"
 #include "mh4n/host_thread_name.h"
 #include "mh4n/hubs.h"
+#include "mh4n/hub_backend.h"
 #include "mh4n/ipc.h"
 #include "mh4n/kernel.h"
 #include "mh4n/loader.h"
@@ -1745,7 +1746,8 @@ MH4N_OPTION("runner", "--hub-join", "SERVER",
             "join a hub of this hub server before the game starts: the first one it lists (or the one named by "
             "--hub-name), waiting up to 60 s for one");
 MH4N_OPTION("runner", "--hub-name", "NAME", "the hub's name (--hub-host), or the hub to join (--hub-join)");
-MH4N_OPTION("runner", "--hub-key", "TEXT", "the hubs' matchmaking key (--hub-host, --hub-join; default: public)");
+MH4N_OPTION("runner", "--hub-key", "TEXT",
+            "the hubs' matchmaking key (--hub-host, --hub-join; default: public on PC, public-phone on Android)");
 MH4N_OPTION("runner", "--hub-room-port", "PORT", "the UDP port of the room a hub hosts on the loopback (default 24872)");
 MH4N_OPTION("runner", "--link-hold", "MS",
             "the link hold: a client of a hall whose host has sent nothing for MS milliseconds holds its game clock until "
@@ -1775,6 +1777,8 @@ std::string TitleOf(Runtime& rt) {
     case rooms::kMh4uUsa:
     case rooms::kMh4uEurope:
         return "Monster Hunter 4 Ultimate";
+    case rooms::kMh4gJapan:
+        return "Monster Hunter 4G";
     default:
         return loader->Image().name;
     }
@@ -1797,7 +1801,9 @@ bool HubFromOptions(Runtime& rt, const std::string& console_id_hash, u64 program
         rt.RequestExit(2, "bad --nick");
         return false;
     }
-    const std::string key = options.GetString("--hub-key");
+    const std::string key = options.Has("--hub-key")
+                                 ? options.GetString("--hub-key")
+                                 : mh4n::hub_backend::DefaultMatchmakingKey();
     const std::string name = options.GetString("--hub-name");
     rooms::JoinRequest request;
     request.nickname = nickname;
@@ -1814,7 +1820,7 @@ bool HubFromOptions(Runtime& rt, const std::string& console_id_hash, u64 program
         rooms::HostRequest room;
         room.port = static_cast<u16>(port);
         room.bind_address = "127.0.0.1";  // (only through the hub server)
-        room.name = name.empty() ? "MH4U - " + nickname : name;
+        room.name = name.empty() ? (program_id == rooms::kMh4gJapan ? "MH4G - " : "MH4U - ") + nickname : name;
         room.slots = 4;
         room.password = request.password;
         room.host_username = nickname;

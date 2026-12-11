@@ -67,6 +67,7 @@
 #include "imgui_internal.h"
 #include "net_lan.h"
 #include "net_rooms.h"
+#include "mh4n/hub_backend.h"
 #include "padmap.h"
 #include "perf_hint.h"
 #include "perfstats.h"
@@ -110,10 +111,8 @@ const char* const DEFAULT_LOBBY = "http://88.198.47.46:5000";
 const char* const LOBBY_LIST[] = {DEFAULT_LOBBY};
 bool lobby_off(const std::string& setting) { return !strcasecmp(setting.c_str(), "off"); }
 std::string lobby_url(const std::string& setting) { return lobby_off(setting) ? "" : setting.empty() ? DEFAULT_LOBBY : setting; }
-// The hub server ([Network] HubServer; mh4n/hubs.h, 1.0.1): empty is this one, the community server MHGU's players run
-// (the same server software lists both games' hubs, each game and region apart), so a later default reaches everyone who
-// kept it; "Off" is none, anything else the one typed. The same short list as the lobby's: the default, Custom..., Off
-const char* const DEFAULT_HUB_SERVER = "hunterhubid-gu-hub.duckdns.org";
+// The hub server ([Network] HubServer): empty is the MHGU-XX-Relink-compatible default; "Off" is none, anything else typed.
+const char* const DEFAULT_HUB_SERVER = mh4n::hub_backend::kDefaultServer;
 bool hub_server_off(const std::string& setting) { return !strcasecmp(setting.c_str(), "off"); }
 std::string hub_server(const std::string& setting) { return hub_server_off(setting) ? "" : setting.empty() ? DEFAULT_HUB_SERVER : setting; }
 // [Network] PlayWith (Multiplayer > Play online with): this app's hubs, Azahar's and Citra's rooms, or both
@@ -992,7 +991,7 @@ Draft load() {
         const std::string with = app_setting("Network", "PlayWith", "both");
         d.play_with = !strcasecmp(with.c_str(), "hubs") ? PLAY_HUBS : !strcasecmp(with.c_str(), "rooms") ? PLAY_ROOMS : PLAY_BOTH;
     }
-    d.hub_server = app_setting("Network", "HubServer");
+    d.hub_server = mh4n::hub_backend::MigrateServerSetting(app_setting("Network", "HubServer"));
     d.hub_name = app_setting("Network", "HubName");
     d.hub_tags = app_setting("Network", "HubTags");
     d.hub_password = app_setting("Network", "HubPassword");
@@ -2419,8 +2418,8 @@ void hub_server_row(std::vector<Row>& rows) {
     Row r;
     r.id = "net.hubserver", r.title = en_es("Hub server", "Servidor de hubs");
     r.value = selected == 0 ? std::string(DEFAULT_HUB_SERVER) : selected == off ? std::string(en_es("No hubs", "Sin hubs")) : now;
-    r.help = fmt(en_es("The server that lists the hubs and carries their players: everyone who uses the same one finds the others' hubs. The default, %s, is run by players, not by this project (MHGU's players use it too: each game's hubs are apart). Custom: type another, a name or IP and :port if it is not 39510. Off: no hubs.",
-                       "El servidor que lista los hubs y lleva a sus jugadores: todos los que usan el mismo encuentran los hubs de los demás. El predeterminado, %s, lo mantienen jugadores, no este proyecto (también lo usan los jugadores de MHGU: los hubs de cada juego van aparte). Otro: escribe otro, un nombre o una IP y :puerto si no es el 39510. Ninguno: sin hubs."),
+    r.help = fmt(en_es("The server that lists the hubs and carries their players: everyone who uses the same compatible server finds the others' hubs. The default is %s. Custom: type another, a name or IP and :port if it is not 39510. Off: no hubs.",
+                       "El servidor que lista los hubs y lleva a sus jugadores: todos los que usan el mismo servidor compatible encuentran los hubs de los demás. El predeterminado es %s. Otro: escribe otro, un nombre o una IP y :puerto si no es el 39510. Ninguno: sin hubs."),
                  DEFAULT_HUB_SERVER);
     auto set = [custom, off](int i) {
         if (i == custom) {
@@ -2467,13 +2466,13 @@ void ask_hubs() {
     const std::string server = hub_server(s.draft.hub_server);
     online_then(server, [server]() { net_hubs_fetch(server); });
 }
-// The game's region has hubs (MH4U, USA or Europe): a note when it hasn't, or before the game has started
+// The game's region has hubs (MH4U USA/Europe or MH4G Japan): a note when it hasn't, or before the game has started
 bool hub_game_ok(std::vector<Row>& r) {
     if (hubs::RegionOfProgram(hubs::GameProgram()) != hubs::Region::None) return true;
     note(r, "net.hubgame",
          hubs::GameProgram() == 0 ? en_es("Hubs work once the game has started.", "Los hubs funcionan una vez que arrancó el juego.")
-                                  : en_es("This copy of the game has no hubs: they are for MH4U, USA or Europe (Monster Hunter 4G can't join them).",
-                                          "Esta copia del juego no tiene hubs: son para MH4U, de EE. UU. o de Europa (Monster Hunter 4G no puede entrar)."),
+                                  : en_es("This game has no hubs: this client supports MH4U USA/Europe and MH4G Japan via 0x3401.",
+                                          "Esta copia no tiene hubs: este cliente admite MH4U de EE. UU./Europa y MH4G japonés por 0x3401."),
          theme().warn);
     return false;
 }
@@ -2596,10 +2595,12 @@ void rows_multiplayer_hubhost_10(std::vector<Row>& r) {
     Draft& c = s.draft;
     if (!hub_game_ok(r)) return;
     const bool hosting = net_hosting_hub();
+    const std::string game_name = hubs::GameProgram() == rooms::kMh4gJapan ? "MH4G" : "MH4U";
     add_text(r, "net.hubname", en_es("Hub name", "Nombre del hub"), &c.hub_name, KB_ANY, 48, "HubName",
-             c.hub_name.empty() ? (c.nick.empty() ? std::string("MH4U") : "MH4U - " + c.nick) : c.hub_name,
+             c.hub_name.empty() ? (c.nick.empty() ? game_name : game_name + " - " + c.nick) : c.hub_name,
              en_es("As the hub list shows it.", "Como lo muestra la lista de hubs."));
-    r.back().help = en_es("The hub's name in everyone's hub list. Empty: MH4U - your nickname.", "El nombre del hub en la lista de todos. Vacío: MH4U - tu apodo.");
+    r.back().help = en_es("The hub's name in everyone's hub list. Empty: this game's name and your nickname.",
+                          "El nombre del hub en la lista de todos. Vacío: el nombre del juego y tu apodo.");
     add_text(r, "net.hubtags", en_es("Description", "Descripción"), &c.hub_tags, KB_ANY, 100, "HubTags",
              c.hub_tags.empty() ? std::string(en_es("None", "Ninguna")) : c.hub_tags,
              en_es("For example: HR 7, G-rank, English.", "Por ejemplo: HR 7, rango G, español."));

@@ -185,7 +185,7 @@ std::array<u8, kHeaderSize> Header(u16 proto, const std::string& key) {
     Put16(h.data() + 6, proto);
     const std::string k = Trimmed(key);
     if (!k.empty()) {
-        const std::string salted = "MH4U hub key:" + k;
+        const std::string salted = "MHGURecomp matchmaking key:" + k;
         const std::array<u8, 32> hash = cfg::Sha256(reinterpret_cast<const u8*>(salted.data()), salted.size());
         std::memcpy(h.data() + 8, hash.data(), 16);
     }
@@ -652,6 +652,7 @@ Region RegionOfProgram(u64 program_id) {
     switch (program_id) {
     case rooms::kMh4uUsa: return Region::Americas;
     case rooms::kMh4uEurope: return Region::Europe;
+    case rooms::kMh4gJapan: return Region::Japan;
     default: return Region::None;
     }
 }
@@ -660,15 +661,21 @@ const char* RegionName(Region region) {
     switch (region) {
     case Region::Americas: return "USA";
     case Region::Europe: return "Europe";
+    case Region::Japan: return "Japan";
     default: return "none";
     }
 }
 
 u16 LinkProtocol(Region region) {
-    if (region == Region::None) {
+    switch (region) {
+    case Region::Americas:
+    case Region::Japan:
+        return static_cast<u16>(0x3401 + 0x10 * (kTunnelVersion - 1));
+    case Region::Europe:
+        return static_cast<u16>(0x3402 + 0x10 * (kTunnelVersion - 1));
+    default:
         return 0;
     }
-    return static_cast<u16>(0x3400 + 0x10 * (kTunnelVersion - 1) + static_cast<u16>(region));
 }
 
 void SetGameProgram(u64 program_id) {
@@ -713,7 +720,7 @@ std::optional<Hub> DecodeListing(const u8* p, std::size_t size) {
     }
     Hub hub;
     hub.region = static_cast<Region>(p[kLiRegion]);
-    if (hub.region != Region::Americas && hub.region != Region::Europe) {
+    if (hub.region != Region::Americas && hub.region != Region::Europe && hub.region != Region::Japan) {
         return std::nullopt;
     }
     hub.password = (p[kLiFlags] & kFlagPassword) != 0;
@@ -1353,7 +1360,7 @@ bool Host(const HostRequest& request, std::string* error) {
     }
     const u16 proto = LinkProtocol(RegionOfProgram(request.program_id));
     if (proto == 0) {
-        return fail("This copy of the game has no hubs (only MH4U, USA or Europe).");
+        return fail("This copy of the game has no hubs (only MH4U, USA/Europe or MH4G Japan).");
     }
     if (request.room_port == 0) {
         return fail("No room to list.");
@@ -1729,7 +1736,7 @@ bool Join(const JoinRequest& request, std::string* error) {
         return fail("No hub server.");
     }
     if (LinkProtocol(RegionOfProgram(request.program_id)) == 0) {
-        return fail("This copy of the game has no hubs (only MH4U, USA or Europe).");
+        return fail("This copy of the game has no hubs (only MH4U, USA/Europe or MH4G Japan).");
     }
     if (!rooms::ValidNickname(request.room.nickname)) {
         return fail("The nickname must be 4 to 20 letters, digits, spaces, '.', '_' or '-'.");

@@ -81,7 +81,7 @@
 {"Other version", "版本不同"},
 {"Refused", "被拒绝"},
 {"Hubs work once the game has started.", "游戏启动后才能使用集会所。"},
-{"This copy of the game has no hubs: they are for MH4U, USA or Europe (Monster Hunter 4G can't join them).", "此游戏副本不支持集会所，仅支持美版或欧版 MH4U；Monster Hunter 4G 无法加入。"},
+{"This game has no hubs: this client supports MH4U USA/Europe and MH4G Japan via 0x3401.", "此游戏副本不支持集会所：本客户端支持 MH4U 美/欧版，并将 MH4G 日版映射到 0x3401。"},
 {"Choose a hub server first.", "请先选择集会所服务器。"},
 {"Could not join the hub.", "无法加入集会所。"},
 {"Check hub server", "检查集会所服务器"},

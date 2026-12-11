@@ -612,11 +612,12 @@ nobody types an address or forwards a port on a router.
 4. Then, as in a room: in the game, the **Gathering Hall**'s **Local Play**. One hunter creates a hall and the others find
    it there. The chat's **Room** chat is the hub's.
 
-Only copies of the same region play together: USA with USA, Europe with Europe (Monster Hunter 4G has no hubs). Everyone
+MH4U USA and MH4U Europe keep their server groups separate. This client maps MH4G Japan to the
+MH4U USA link group (`0x3401`) and filters the returned list to Japanese MH4G hubs. Everyone
 should have the same version of this app.
 
-**Hub server** chooses the server. The default, `hunterhubid-gu-hub.duckdns.org`, is the community server MHGU's players
-run (not this project); the same server keeps each game's and region's hubs apart. **Custom...** types another (a name or
+**Hub server** chooses the server. The default is `hub.mekcck.online`.
+**Custom...** types another (a name or
 an IP, and `:port` if it is not 39510), and **Off** turns hubs off. **Check hub server** says whether it answers, how long
 it takes, and how many hubs it lists. Like any server on the internet, it sees your IP address; the other players don't.
 

@@ -645,11 +645,11 @@ jugadores, así que nadie escribe una dirección ni abre un puerto en el router.
 4. Después, como en una sala: en el juego, **Local Play** (juego local) en el **Gathering Hall**. Un cazador crea una sala
    del gremio y los demás la buscan ahí. El chat **Sala** del chat es el del hub.
 
-Solo juegan juntas copias de la misma región: EE. UU. con EE. UU., Europa con Europa (Monster Hunter 4G no tiene hubs).
-Conviene que todos tengan la misma versión de esta app.
+MH4U de EE. UU. y Europa conservan grupos separados en el servidor. Este cliente asigna MH4G
+japonés al grupo de enlace de MH4U EE. UU. (`0x3401`) y filtra la lista para mostrar solo hubs
+japoneses de MH4G. Conviene que todos tengan la misma versión de esta app.
 
-**Servidor de hubs** elige el servidor. El predeterminado, `hunterhubid-gu-hub.duckdns.org`, es el servidor de la comunidad
-que mantienen jugadores de MHGU (no este proyecto); el mismo servidor mantiene aparte los hubs de cada juego y región.
+**Servidor de hubs** elige el servidor. El predeterminado es `hub.mekcck.online`.
 **Otro...** escribe otro (un nombre o una IP, y `:puerto` si no es el 39510) y **Ninguno** apaga los hubs. **Comprobar el
 servidor de hubs** dice si responde, cuánto tarda y cuántos hubs lista. Como cualquier servidor de internet, ve tu dirección
 IP; los demás jugadores no.

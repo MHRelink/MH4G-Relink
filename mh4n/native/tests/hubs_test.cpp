@@ -9,6 +9,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -25,6 +26,8 @@
 
 #include "mh4n/hubs.h"
 #include "mh4n/rooms.h"
+#include "mh4n/hub_backend.h"
+#include "../src/net/net_internal.h"
 
 namespace {
 
@@ -118,6 +121,9 @@ std::vector<u8> Frame(u8 type, const std::vector<u8>& payload = {}) {
 class StandInServer {
 public:
     explicit StandInServer(bool relay_udp = true) : relay_udp_(relay_udp) {
+        if (!rooms::detail::EnsureEnet()) {
+            return;
+        }
         for (int attempt = 0; attempt < 10 && !ok_; ++attempt) {  // (a port another program holds: the next one)
             if (listen_ != ENET_SOCKET_NULL) {
                 enet_socket_destroy(listen_);
@@ -178,6 +184,10 @@ public:
         std::lock_guard lock(mutex_);
         return hubs_.size();
     }
+    std::array<u8, 16> last_room() {
+        std::lock_guard lock(mutex_);
+        return last_room_;
+    }
     int udp_relayed() const { return udp_relayed_.load(); }
 
 private:
@@ -235,6 +245,10 @@ private:
         }
         const u16 proto = static_cast<u16>(p[6] | (p[7] << 8));
         const std::vector<u8> room(p.begin() + 8, p.begin() + 24);
+        {
+            std::lock_guard lock(mutex_);
+            std::copy_n(p.data() + 8, last_room_.size(), last_room_.begin());
+        }
         const std::vector<u8> body(p.begin() + 24, p.end());
         if (type == 1) {  // LIST
             std::vector<u8> out;
@@ -442,6 +456,7 @@ private:
     }
 
     bool relay_udp_;
+    std::array<u8, 16> last_room_{};
     u16 port_ = 0;
     bool ok_ = false;
     std::atomic<bool> stop_{false};
@@ -513,6 +528,13 @@ TEST_CASE("hubs: a listing keeps its fields and passes the server's checks") {
     CHECK(back->program_id == rooms::kMh4uEurope);
     CHECK(back->app_version == "1.0.1");
 
+    hub.region = hubs::Region::Japan;
+    hub.program_id = rooms::kMh4gJapan;
+    const auto japanese = hubs::DecodeListing(hubs::EncodeListing(hub).data(), 0x480);
+    REQUIRE(japanese.has_value());
+    CHECK(japanese->region == hubs::Region::Japan);
+    CHECK(japanese->program_id == rooms::kMh4gJapan);
+
     // a hub of more than 8 places is listed as 8; players never below 1 nor above the places
     hub.slots = 16;
     hub.players = 0;
@@ -540,9 +562,10 @@ TEST_CASE("hubs: a listing keeps its fields and passes the server's checks") {
 TEST_CASE("hubs: regions, link protocols and server addresses") {
     CHECK(hubs::RegionOfProgram(rooms::kMh4uUsa) == hubs::Region::Americas);
     CHECK(hubs::RegionOfProgram(rooms::kMh4uEurope) == hubs::Region::Europe);
-    CHECK(hubs::RegionOfProgram(0x000400000011D700) == hubs::Region::None);  // Monster Hunter 4G
+    CHECK(hubs::RegionOfProgram(rooms::kMh4gJapan) == hubs::Region::Japan);
     CHECK(hubs::LinkProtocol(hubs::Region::Americas) == 0x3401);
     CHECK(hubs::LinkProtocol(hubs::Region::Europe) == 0x3402);
+    CHECK(hubs::LinkProtocol(hubs::Region::Japan) == 0x3401);
     CHECK(hubs::LinkProtocol(hubs::Region::None) == 0);
 
     std::string host;
@@ -559,10 +582,41 @@ TEST_CASE("hubs: regions, link protocols and server addresses") {
     CHECK(!hubs::ParseServer("hub example", &host, &port));
 }
 
+TEST_CASE("hubs: MHGU-XX-Relink matchmaking key hash") {
+    StandInServer server;
+    REQUIRE(server.ok());
+    CHECK(hubs::List(server.address(), hubs::Region::Americas, "a key").state == hubs::ServerState::Online);
+    const std::array<u8, 16> expected{0xC1, 0x8D, 0x42, 0x94, 0xAC, 0x37, 0x96, 0x4E,
+                                      0xE7, 0xFC, 0x6D, 0x34, 0xC6, 0x81, 0x66, 0x4E};
+    CHECK(server.last_room() == expected);
+}
+
+TEST_CASE("hubs: platform default matchmaking key") {
+    StandInServer server;
+    REQUIRE(server.ok());
+    CHECK(hubs::List(server.address(), hubs::Region::Americas, hub_backend::DefaultMatchmakingKey()).state ==
+          hubs::ServerState::Online);
+#ifdef __ANDROID__
+    const std::array<u8, 16> expected{0x4E, 0xFA, 0x86, 0x42, 0x9D, 0xB0, 0x76, 0x20,
+                                      0x38, 0x76, 0x8B, 0x8B, 0xA7, 0x51, 0xB5, 0x73};
+#else
+    const std::array<u8, 16> expected{};
+#endif
+    CHECK(server.last_room() == expected);
+}
+
+TEST_CASE("hubs: server default and migration") {
+    using mh4n::hub_backend::MigrateServerSetting;
+    CHECK(std::string(hub_backend::kDefaultServer) == "hub.mekcck.online");
+    CHECK(MigrateServerSetting("hunterhubid-gu-hub.duckdns.org").empty());
+    CHECK(MigrateServerSetting("Off") == "Off");
+    CHECK(MigrateServerSetting("custom.example:39510") == "custom.example:39510");
+}
+
 TEST_CASE("hubs: a server that isn't there") {
     const hubs::ListResult none = hubs::List("127.0.0.1:" + std::to_string(NextPort()), hubs::Region::Americas, {}, 1500);
     CHECK(none.state == hubs::ServerState::Unreachable);
-    CHECK(hubs::List("no.such.host.invalid", hubs::Region::Americas, {}, 1500).state == hubs::ServerState::NotFound);
+    CHECK(hubs::List("not a host", hubs::Region::Americas, {}, 1500).state == hubs::ServerState::NotFound);
 }
 
 // MH4N_HUB_TEST_SERVER=HOST:PORT runs the UDP case against that server instead (the real one, by hand: gu-native's
@@ -786,11 +840,11 @@ TEST_CASE("hubs: joining a hub that is gone, and a host that never answers") {
     CHECK(guest.GetState() == rooms::State::Idle);
 
     // a game this module has no hubs for
-    join.program_id = 0x000400000011D700;
+    join.program_id = 0xDEADBEEFDEADBEEF;
     CHECK(!hubs::Join(join, &error));
     hubs::HostRequest host;
     host.server = server.address();
-    host.program_id = 0x000400000011D700;
+    host.program_id = 0xDEADBEEFDEADBEEF;
     host.room_port = 1;
     CHECK(!hubs::Host(host, &error));
     EndHubs();

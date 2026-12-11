@@ -4,6 +4,7 @@
 #include "app_version.h"
 #include "chat_app.h"
 #include "net_lan.h"
+#include "mh4n/hub_backend.h"
 
 #include <SDL3/SDL.h>
 #ifdef _WIN32  // (the PC: the network's addresses from Windows' adapters)
@@ -205,7 +206,7 @@ NetProblem net_host(const std::string& port_text, int slots, const std::string& 
     rooms::CloseRoom();
     rooms::HostRequest request;
     request.port = port;
-    request.name = "MH4U - " + nickname;
+    request.name = (hubs::GameProgram() == rooms::kMh4gJapan ? "MH4G - " : "MH4U - ") + nickname;
     request.password = password;
     request.slots = static_cast<std::uint32_t>(std::clamp(slots, 2, 16));
     request.host_username = nickname;  // (this phone joins as the room's moderator)
@@ -327,7 +328,7 @@ void net_hubs_fetch(const std::string& server) {
     }
     const hubs::Region region = hubs::RegionOfProgram(hubs::GameProgram());
     std::thread([server, region, &state] {
-        hubs::ListResult list = hubs::List(server, region, {}, 4000);
+        hubs::ListResult list = hubs::List(server, region, mh4n::hub_backend::DefaultMatchmakingKey(), 4000);
         std::fprintf(stderr, "[Info] App: hub server %s: %s, %d ms, %d hub(s) for %s\n", server.c_str(),
                      hubs::ServerStateName(list.state), list.ms, (int)list.hubs.size(), hubs::RegionName(region));
         std::lock_guard lock(state.mutex);
@@ -357,6 +358,7 @@ NetProblem net_hub_join(const std::string& server, const hubs::Hub& hub, const s
     }
     hubs::JoinRequest request;
     request.server = server;
+    request.key = mh4n::hub_backend::DefaultMatchmakingKey();
     request.program_id = hubs::GameProgram();
     request.hub_id = hub.id;
     request.hub_name = hub.name;
@@ -386,7 +388,7 @@ NetProblem net_hub_create(const std::string& server, const std::string& name, co
     rooms::Leave();
     rooms::CloseRoom();
     rooms::HostRequest request;
-    request.name = name.empty() ? "MH4U - " + nickname : name;
+    request.name = name.empty() ? (program == rooms::kMh4gJapan ? "MH4G - " : "MH4U - ") + nickname : name;
     request.description = tags;
     request.password = password;
     request.slots = static_cast<std::uint32_t>(std::clamp(slots, 2, 8));
@@ -408,6 +410,7 @@ NetProblem net_hub_create(const std::string& server, const std::string& name, co
     g_room_loopback = !crossplay;
     hubs::HostRequest hub;
     hub.server = server;
+    hub.key = mh4n::hub_backend::DefaultMatchmakingKey();
     hub.program_id = program;
     hub.room_port = request.port;
     hub.name = request.name;

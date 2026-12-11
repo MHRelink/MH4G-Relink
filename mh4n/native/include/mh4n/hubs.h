@@ -3,9 +3,8 @@
 //
 // The hub server is MHGURecomp's (its repository's server/, also the community instance its players run): it lists
 // hubs and pipes each player's connection to one the hub's host opens for them, and passes UDP datagrams between the
-// two ends of such a pair. It reads nothing of what goes through a pair, and it keeps the hubs of each "link protocol"
-// apart: this port's hubs use their own numbers (LinkProtocol, one per region of the game), so MHGU's players never see
-// them, nor these MHGU's, nor a European copy an American copy's hub.
+// two ends of such a pair. It reads nothing of what goes through a pair and groups hubs by link protocol. MH4U USA and
+// MH4G Japan share the 0x3401 transport group. The client keeps their game regions separate in listing metadata.
 //
 // A hub is a network room (mh4n/rooms.h) that this process hosts on the loopback interface; the players' room clients
 // reach it through a tunnel instead of over the internet directly:
@@ -41,14 +40,13 @@ constexpr u16 kTunnelMtu = 1200;        ///< the ENet MTU a tunnelled join asks 
 constexpr std::size_t kListingSize = 0x480;  ///< what the server keeps of a hub (sized as MHGU's NetworkInfo)
 constexpr u32 kMaxListSlots = 8;        ///< the server takes hubs of at most 8 places
 
-/// The game's region: copies of different regions don't play together (each has its own update), so neither do their
-/// hubs. Monster Hunter 4G (Japan) has none.
-enum class Region : u8 { None = 0, Americas = 1, Europe = 2 };
+/// The game's region. This client maps Japan to 0x3401 and filters listings back to the Japanese game region.
+enum class Region : u8 { None = 0, Americas = 1, Europe = 2, Japan = 3 };
 
 Region RegionOfProgram(u64 program_id);
 const char* RegionName(Region region);
-/// The hub server's link protocol for this port's hubs of `region` (0 for None): 0x3400 + 0x10 * (kTunnelVersion - 1) +
-/// the region. MHGU's hubs use its own PROTO_VERSION (2 and up).
+/// The hub server's link protocol for this port's hubs of `region` (0 for None). Japan maps to 0x3401; the upstream
+/// table does not define a separate Japan group. MHGU uses its own PROTO_VERSION (2 and up).
 u16 LinkProtocol(Region region);
 
 /// The game this process runs, for hubs: the runtime says so when the game boots (StartNwm). 0 before that.

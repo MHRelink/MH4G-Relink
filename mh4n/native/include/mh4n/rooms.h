@@ -62,6 +62,7 @@ constexpr u32 kMaxMessageSize = 500;              ///< a room cuts chat messages
 constexpr u32 kMaxConcurrentConnections = 254;    ///< the most members a room can take
 constexpr u64 kMh4uUsa = 0x0004000000126300;      ///< MH4U's program ids (the room's preferred game)
 constexpr u64 kMh4uEurope = 0x0004000000126100;
+constexpr u64 kMh4gJapan = 0x000400000011D700;
 
 using MacAddress = std::array<u8, 6>;
 /// Asks the room to give this member a MAC address of its own (the default).
